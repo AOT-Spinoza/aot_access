@@ -8,6 +8,29 @@ Maintained per release. Currently pre-release; see the git log on the
 
 ## Unreleased
 
+- New ``behavior_sdt`` annotation kind: the signal-detection decomposition
+  of the online direction judgments per *source* clip — sensitivity
+  ``dprime`` and criterion ``c`` (negative = forward bias), the
+  ideal-observer log prior odds, model-free accuracy and forward-response
+  rate, per-render confidence and RT, and the unscreened
+  ``*_all_observers`` fork — produced by ``janus`` from the ``responses[]``
+  of ``behavior/online_behavior.yaml``.
+  {meth}`~AOTaccess.stimulus_info_access.StimuliInfoAccess.read_video_behavior_sdt`
+  reads ``NNNN_{fw,rv}.mp4/behavior_sdt/behavior_sdt.yaml`` (this render's
+  numbers, the ``source`` block that is identical in a source's ``fw`` and
+  ``rv`` files, and a corpus-wide ``corpus_context``).
+  {meth}`~AOTaccess.stimulus_info_access.StimuliInfoAccess.read_behavior_sdt_table`
+  reads the condensed ``manifest/behavior_sdt.tsv`` — **one row per
+  source**, per-render columns ``_fw`` / ``_bw`` suffixed, so unlike
+  {meth}`~AOTaccess.stimulus_info_access.StimuliInfoAccess.read_online_behavior_table`
+  it takes no ``direction`` filter — and
+  {meth}`~AOTaccess.stimulus_info_access.StimuliInfoAccess.read_behavior_sdt_meta`
+  the manifest description. The per-video YAMLs are in the dataset; the
+  two manifest entries are staged by the producer until the manifest
+  folder is writable, and their readers raise
+  {class}`~AOTaccess.errors.DataNotFoundError` until they land.
+  {meth}`~AOTaccess.stimulus_info_access.StimuliInfoAccess.available_annotations`
+  already lists the kind.
 - Adapted to the July/August 2026 dataset arrivals: sub-006 joined the
   cohort across bids / aot_prep / glmsingle (13 sessions), subjects
   003–008 gained ``ses-fLocDur`` localizer sessions plus completion

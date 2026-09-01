@@ -28,6 +28,7 @@ class StimuliInfoAccess:
         self.video_annotation_dir = self.config.path("video_annotations")
         # Lazy caches for the bulky cross-video annotation files.
         self._online_behavior = None
+        self._behavior_sdt = None
         self._moten_filter_info = {}
 
     # ------------------------------------------------------------------
@@ -36,8 +37,9 @@ class StimuliInfoAccess:
     def annotations_manifest_dir(self):
         """Path to the cross-video annotations manifest folder.
 
-        Holds the condensed online-behavior table, pymoten filter-bank
-        metadata, and per-annotation-pipeline descriptions (qwen, …).
+        Holds the condensed online-behavior and behavior-SDT tables,
+        pymoten filter-bank metadata, and per-annotation-pipeline
+        descriptions (qwen, behavior_sdt, …).
         """
         return self.video_annotation_dir / "manifest"
 
@@ -87,6 +89,68 @@ class StimuliInfoAccess:
             )
         with open(path) as f:
             return yaml.safe_load(f)
+
+    def read_behavior_sdt_table(self, video=None):
+        """The condensed per-source signal-detection (SDT) table.
+
+        Returns a :class:`pandas.DataFrame` with **one row per source
+        clip** (``source_id``). The forward and reversed renders are
+        pooled into a single decomposition, so — unlike
+        :meth:`read_online_behavior_table` — there is no ``direction``
+        filter; per-render quantities carry ``_fw`` / ``_bw`` suffixes.
+        Columns mirror the ``source`` block of the per-video YAML (see
+        :meth:`read_video_behavior_sdt`): view and hit counts, the ``F``
+        / ``B`` rates (raw, quality-weighted, log-linear corrected),
+        ``zF`` / ``zB``, sensitivity ``dprime``, criterion ``c``
+        (negative = bias toward "forward"), ``log_prior_odds_ideal``,
+        model-free ``accuracy`` and ``forward_rate``, per-render
+        confidence and RT, ``stimulus_id_fw`` / ``stimulus_id_bw``, the
+        ``inspection_set`` label (``"none"`` for unflagged sources), the
+        unscreened ``*_all_observers`` fork, and a ``yaml_path`` pointing
+        at the forward render's detail file. Cached after the first load.
+
+        Parameters:
+            video (int): Filter to one ``source_id``.
+        """
+        if self._behavior_sdt is None:
+            path = self.annotations_manifest_dir() / "behavior_sdt.tsv"
+            if not path.exists():
+                raise DataNotFoundError(
+                    f"Behavior SDT table not found: {path}"
+                )
+            self._behavior_sdt = pd.read_csv(path, sep="\t")
+        df = self._behavior_sdt
+        if video is not None:
+            df = df[df.source_id == int(video)]
+        return df.reset_index(drop=True)
+
+    def read_video_behavior_sdt(self, video_id: int, direction: str = "fw"):
+        """The per-video signal-detection (SDT) YAML.
+
+        Returns a dict with ``schema_version``, ``annotation_type``,
+        ``generated_utc``, ``producer``, ``video``, ``conventions``,
+        ``render`` (this render's own view count, accuracy, confidence
+        and RT), ``source`` (the forward/reversed pair decomposition —
+        ``dprime``, ``c``, rates, RTs, ``inspection_set`` — identical in
+        the ``fw`` and ``rv`` files of a source) and ``corpus_context``
+        (reliabilities, sampling SDs, the bias plateau and response-rule
+        fits — identical in every file, so one YAML reads on its own).
+        """
+        path = (
+            self.get_video_annotation_dir(video_id, direction)
+            / "behavior_sdt"
+            / "behavior_sdt.yaml"
+        )
+        if not path.exists():
+            raise DataNotFoundError(
+                f"Per-video behavior SDT YAML not found: {path}"
+            )
+        with open(path) as f:
+            return yaml.safe_load(f)
+
+    def read_behavior_sdt_meta(self):
+        """Metadata about the behavior_sdt annotation pipeline."""
+        return self._read_manifest_yaml("behavior_sdt.yml")
 
     def read_qwen_description_meta(self):
         """Metadata about the qwen_description annotation pipeline."""
