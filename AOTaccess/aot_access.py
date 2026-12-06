@@ -6,6 +6,7 @@ from AOTaccess.bids_access import BidsAccess
 from AOTaccess.memoryscore_access import MemoryScoreAccess
 from AOTaccess.preproced_access import PreprocedAccess
 from AOTaccess.roi_access import ROIAccess
+from AOTaccess.eyetracking_access import EyetrackingAccess
 
 
 class AOTAccess:
@@ -31,6 +32,7 @@ class AOTAccess:
         self.memoryscore_access = MemoryScoreAccess(config=self.config)
         self.preproced_access = PreprocedAccess(config=self.config)
         self.roi_access = ROIAccess(config=self.config)
+        self.eyetracking_access = EyetrackingAccess(config=self.config)
         self.root_path = root_path
 
     def subject(self, sub):
@@ -204,3 +206,22 @@ class AOTAccess:
                 f"matches between the ROI and GLMsingle outputs."
             )
         return betas[mask]
+
+    # ------------------------------------------------------------------
+    # eye tracking
+    # ------------------------------------------------------------------
+    def read_eye_tracking_trial(
+        self, sub: int, ses: int, run: int, trial: int, phase: str = "movie", **kwargs
+    ):
+        """Gaze samples of one trial (see :class:`EyetrackingAccess`)."""
+        return self.eyetracking_access.read_trial_gaze(
+            sub, ses, run, trial, phase=phase, **kwargs
+        )
+
+    def read_eye_tracking_video(
+        self, sub: int, video: int, direction: str = "fw", **kwargs
+    ):
+        """Gaze of every viewing of one (video, direction) by one subject."""
+        return self.eyetracking_access.read_video_gaze(
+            sub, video, direction=direction, **kwargs
+        )

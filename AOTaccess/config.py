@@ -40,6 +40,7 @@ _RELATIVE_LAYOUT = {
     "transforms": "derivatives/transforms",
     "freesurfer": "derivatives/freesurfer_AOT",
     "pycortex": "derivatives/pycortex",
+    "eyetracking": "derivatives/eyetracking",
     "AOTdesignsettings": (
         "code/arrow_of_time_experiment/aot/data/experiment/settings/main",
         "aot/data/experiment/settings/main",

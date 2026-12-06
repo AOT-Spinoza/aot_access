@@ -15,6 +15,7 @@ paths:
   transforms: "/research/FGB-CognitivePsychology-Knapen/shared/2024/visual/AOT/derivatives/transforms"
   freesurfer: "/research/FGB-CognitivePsychology-Knapen/shared/2024/visual/AOT/derivatives/freesurfer_AOT"
   pycortex: "/research/FGB-CognitivePsychology-Knapen/shared/2024/visual/AOT/derivatives/pycortex"
+  eyetracking: "/research/FGB-CognitivePsychology-Knapen/shared/2024/visual/AOT/derivatives/eyetracking"
 
 parameters:
   run_number: 10

@@ -27,6 +27,7 @@ from AOTaccess.brain import (
 )
 from AOTaccess.config import Config
 from AOTaccess.errors import DataNotFoundError
+from AOTaccess.eyetracking_access import EyetrackingAccess
 from AOTaccess.expdesign_access import ExpDesignAccess
 from AOTaccess.glmsingle_access import GLMSingleAccess
 from AOTaccess.preproced_access import PreprocedAccess
@@ -99,6 +100,7 @@ class AOTSubject:
         self.expdesign = ExpDesignAccess(config=self.config)
         self.preproced = PreprocedAccess(config=self.config)
         self.anatomy = AnatomyAccess(config=self.config)
+        self.eyetracking = EyetrackingAccess(config=self.config)
         # Lazy caches.
         self._brain_mask = None
         self._affine = None
@@ -429,6 +431,43 @@ class AOTSubject:
         if direction is not None:
             t = t[t.direction == direction]
         return sorted(set(int(s) for s in t.ses.tolist()))
+
+    # ------------------------------------------------------------------
+    # eye tracking
+    # ------------------------------------------------------------------
+    def get_trial_gaze(self, ses, run, trial, phase="movie", **kwargs):
+        """Gaze samples of one trial for this subject.
+
+        ``trial`` is the ``trial_nr`` of ``events.tsv`` (also the ``trial_nr``
+        column of :meth:`trial_table`). Returns a DataFrame with ``t`` in seconds
+        from the phase onset plus the requested gaze columns; see
+        :class:`AOTaccess.eyetracking_access.EyetrackingAccess.read_trial_gaze`.
+
+        Blank trials have no movie phase; asking for ``phase="movie"`` then
+        returns the fixation samples of that trial instead.
+        """
+        return self.eyetracking.read_trial_gaze(self.sub, ses, run, trial, phase=phase, **kwargs)
+
+    def get_video_gaze(self, video, direction="fw", **kwargs):
+        """Gaze for every viewing of one (video, direction), in repetition order.
+
+        A list of DataFrames whose order matches the two repetitions of
+        :meth:`get_video_betas`, so gaze and betas can be paired trial by trial.
+        """
+        return self.eyetracking.read_video_gaze(self.sub, video, direction=direction, **kwargs)
+
+    def get_video_gaze_array(self, video, direction="fw", *, sampling="frame", units="deg"):
+        """Gaze resampled to the video frame grid, shape ``(n_rep, 60, 2)``.
+
+        Each frame holds the median gaze position of its samples, on the same
+        60-frame axis as per-frame video features.
+        """
+        return self.eyetracking.read_video_gaze_array(
+            self.sub, video, direction=direction, sampling=sampling, units=units)
+
+    def has_eye_tracking(self):
+        """``True`` if the eye-tracking derivative covers this subject."""
+        return self.eyetracking.available() and bool(self.eyetracking.sessions(self.sub))
 
     # ------------------------------------------------------------------
     # trial table
