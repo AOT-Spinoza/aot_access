@@ -25,6 +25,7 @@ docstrings in source.
    localizer_access
    prf_access
    expdesign_access
+   eyetracking_access
    memoryscore_access
    stimulus_info_access
    explog_access
