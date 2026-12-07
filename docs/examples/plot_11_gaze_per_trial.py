@@ -15,7 +15,7 @@ whose ``t`` column is in seconds from the requested phase onset.
 
 import numpy as np
 
-from AOTaccess import AOTAccess
+from AOTaccess.aot_access import AOTAccess
 
 ###############################################################################
 # One subject, one trial
