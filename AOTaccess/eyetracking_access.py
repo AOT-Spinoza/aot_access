@@ -15,6 +15,13 @@ Time bases: ``t_exp`` is the experiment clock (the base of ``events.tsv``
 ``onset``), ``t_el`` the EyeLink clock and ``t_scan`` seconds from the first
 logged scanner pulse. Returned frames add a ``t`` column measured from the
 requested phase onset in seconds.
+
+Coordinates: ``deg`` (default) is visual angle about the **fixation mark**, the
+centre of the displayed movie rectangle at display pixel (960, 702), with the
+linear display-pixel convention (0.010599 deg/px, y up); ``px`` is EyeLink screen
+pixels (y down); ``video`` is 0-1 inside the clip rectangle (origin top-left).
+The clip spans +-5.698 x +-4.007 deg, so a gaze in the corners of the video sits
+near those limits.
 """
 from __future__ import annotations
 
