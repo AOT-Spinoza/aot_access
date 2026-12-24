@@ -9,6 +9,9 @@ data were added, moved or cleaned up. It prints three things:
 * unknown entries: files and folders at the top of a store that nobody described
   in :data:`KNOWN_ENTRIES`, which is how newly added data gets noticed.
 
+The table does not cover every file: about half of them, mostly ROI masks of
+single regions, are listed in :data:`NOT_CHECKED` instead.
+
 What is expected is written down here, from the design of the study and the
 naming of the pipelines. It is never derived from the files on disk. The
 question what may be *published* is answered elsewhere, by
@@ -46,9 +49,16 @@ SCANS = tuple((ses, "AOT", RUNS) for ses in SESSIONS) + (
     ("fLocDur", "Dur", LOCALIZER_RUNS),
 )
 VOLUMES = {"AOT": 370, "pRF": 340, "fLoc": 370, "Dur": 370}   # per run
+#: These subjects also have a second pRF session, ses-pRF1p6. Only BIDS holds it.
+SECOND_PRF_SESSION = (3, 7)
+#: Early sessions, whose sbref images do not name the phase-encoding direction.
+SBREF_WITHOUT_DIRECTION = {1: tuple(range(1, 11)), 2: tuple(range(1, 10)) + ("pRF",),
+                           3: (1, 2, "pRF", "pRF1p6")}
 RESOLUTIONS = ("2p0mm", "1p25mm")
 HEMIS = ("lh", "rh")
 VIDEOS = tuple(f"{v:04d}" for v in range(1, 2180))
+#: Template and resolution of the ROI volumes in MNI space.
+MNI_TEMPLATE, MNI_RESOLUTION = "MNI152NLin2009cAsym", "1p25mm"
 #: Clips one subject saw (the other 19 differ per subject), each in both directions.
 VIDEOS_PER_SUBJECT = 2160
 
@@ -85,6 +95,17 @@ DURATIONS = tuple(f"dur{ms:03d}ms" for ms in (25, 50, 75, 100, 125, 175, 250, 35
 DURATION_CONTRASTS = tuple(f"{d}VsBaseline" for d in ("all",) + DURATIONS) + (
     "logDurationSlope", "logDurationCurvature")
 
+#: Files of FreeSurfer's recon-all; the first two and the last are per hemisphere.
+FREESURFER_SURFACES = ("white pial pial.T1 pial.T2 orig smoothwm inflated sphere sphere.reg curv curv.pial "
+                       "avg_curv sulc thickness area area.mid area.pial volume jacobian_white w-g.pct.mgh")
+FREESURFER_LABELS = ("aparc.annot aparc.DKTatlas.annot aparc.a2009s.annot BA_exvivo.annot "
+                     "BA_exvivo.thresh.annot mpm.vpnl.annot cortex.label cortex+hipamyg.label")
+FREESURFER_VOLUMES = ("orig/001 orig/T2raw rawavg orig orig_nu nu T1 T2 T2.norm T2.prenorm norm brainmask "
+                      "brain brain.finalsurfs brain.finalsurfs.manedit antsdn.brain wm filled "
+                      "aseg.auto aseg.presurf aseg aparc+aseg aparc.DKTatlas+aseg aparc.a2009s+aseg wmparc "
+                      "ribbon lh.ribbon rh.ribbon")
+FREESURFER_STATS = "aparc aparc.DKTatlas aparc.a2009s aparc.pial BA_exvivo BA_exvivo.thresh curv w-g.pct"
+
 SURFACE_ATLASES = ("wang_2015", "glasser_2016", "rosenke_2021",
                    "fs_aparc_dk", "fs_aparc_dkt", "fs_aparc_a2009s")
 ROI_CONSTRAINTS = ("balanced", "liberal", "strict", "thick", "pyc_nearest", "pyc_trilinear",
@@ -105,6 +126,8 @@ KNOWN_GAPS = (
     KnownGap("eyetracking", "runs", 6, 9, "*_run-02_*",
              "never converted; its recording is in BIDS (cause unknown)"),
     KnownGap("bids", "eyetracking", 3, "pRF", "*_eyetrack.edf", "in BIDS for runs 01 and 02 only"),
+    KnownGap("bids", "eyetracking", 3, "pRF1p6", "*_eyetrack.edf", "in BIDS for runs 01 and 02 only"),
+    KnownGap("bids", "sbref", 1, 1, "*", "not in BIDS"),
     KnownGap("bids", "memory task eyetracking", 1, 1, "*", "not in BIDS"),
     KnownGap("bids", "physiology*", 3, 6, "*", _NO_PHYSIOLOGY),
     KnownGap("bids", "physiology*", 3, "fLocDur", "*", _NO_PHYSIOLOGY),
@@ -113,6 +136,8 @@ KNOWN_GAPS = (
     KnownGap("bids", "physiology*", 8, 2, "*", _NO_PHYSIOLOGY),
     KnownGap("bids", "field maps", 4, 1, "*_run-0[25]_epi.json",
              "the images are there, these sidecars are not"),
+    KnownGap("bids", "field maps", 3, "pRF1p6", "*_epi.json", "the images are there, the sidecars are not"),
+    KnownGap("bids", "field maps", 7, "pRF1p6", "*_epi.json", "the images are there, the sidecars are not"),
     KnownGap("bids", "3T anatomy", 3, "3Tanat", "*_run-06_T1w.nii.gz", "five T1w runs instead of six"),
     KnownGap("bids", "3T anatomy", 3, "3Tanat", "*_FLAIR.nii.gz", "there, but named run-01_FLAIR"),
     KnownGap("bids", "7T anatomy", 1, "AOTanat", "*_acq-GRE_inplaneT2.nii.gz", "not in BIDS"),
@@ -126,6 +151,19 @@ KNOWN_GAPS = (
     KnownGap("video_annotations", "tables", None, None, "behavior_sdt.*",
              "made, but not yet copied into the dataset (December 2026)"),
 )
+
+
+#: What no row of the table covers. Printed under the table.
+NOT_CHECKED = """\
+Not checked (if one of these files is lost, this report does not show it)
+  roi                masks of single regions and the group maps; only whole segmentations are checked
+  bids               ses-anat; resting-state runs and field maps of ses-AOTanat; sidecars of the anatomy
+  anatomy            the ses-AOTanat images of sub-001 to sub-003
+  freesurfer         intermediate files, transforms, colour tables and fsaverage
+  pycortex           colour maps, fsaverage, and the caches made for the web viewer
+  glmsingle          figures and the records of the runs
+  video_annotations  second formats of the same data, such as the .npy and .mp4 files
+  all stores         README files, checksums and other records"""
 
 
 # --------------------------------------------------------------------------
@@ -162,7 +200,7 @@ KNOWN_ENTRIES = {
     ("glmsingle", "surface"): "fsnative_res-1p25mm_projfrac-avg-0-1-0p1_trilinear_v1 fsLR_den-59k_*",
     ("glmsingle", "cifti"): f"{_COHORT} README.md dataset_complete.json dataset_description.json",
     ("anatomy", ""): _COHORT,
-    ("anatomy_7t", ""): _COHORT,
+    ("anatomy_7t", ""): f"{_COHORT} README.md",
     ("freesurfer", ""): f"{_COHORT} fsaverage",
     ("pycortex", ""): "colormaps db l32_cache_rebuild_receipt_*.json",
     ("pycortex", "db"): f"{_COHORT} fsaverage hcp_999999 hcp_999999_avg",
@@ -211,7 +249,8 @@ def _fill(template, **choices):
 def _bids():
     for s in SUBJECTS:
         sub = f"sub-{fmt_sub(s)}"
-        for ses, task, runs in SCANS:
+        second_prf = (("pRF1p6", "pRF", RUNS),) if s in SECOND_PRF_SESSION else ()
+        for ses, task, runs in SCANS + second_prf:
             func = f"{sub}/ses-{fmt_ses(ses)}/func/{sub}_ses-{fmt_ses(ses)}_task-{task}_"
             label = f" {task}" if ses == "fLocDur" else ""
             variants = _fill("{v}_bold.{ext}", v=BOLD_VARIANTS, ext=("nii.gz", "json"))
@@ -222,17 +261,29 @@ def _bids():
                 records += ["responses.tsv", "apertures.h5", "seqtiming.h5"]
             else:
                 records += ["log.txt", "frames.pdf"]
+            if ses == "fLocDur":
+                records += ["fix_events.tsv", "fix_switches.tsv", "fix_event_times.tsv"]
+            if task == "Dur":
+                records += ["metadata.json"]
             yield Expected("bids", "design" + label, s, ses,
                            _fill(func + "run-{run}_{what}", run=runs, what=records))
             yield Expected("bids", "eyetracking" + label, s, ses,
                            _fill(func + "run-{run}_eyetrack.edf", run=runs))
             yield Expected("bids", "physiology" + label, s, ses,
                            _fill(func + "run-{run}_scanphyslog.log", run=runs), any_case=True)
-        for ses in SESSIONS + ("pRF", "fLocDur"):
+        for ses in SESSIONS + ("pRF", "fLocDur") + tuple(ses for ses, _, _ in second_prf):
             folder, name = f"{sub}/ses-{fmt_ses(ses)}", f"{sub}_ses-{fmt_ses(ses)}"
             yield Expected("bids", "field maps", s, ses, _fill(
                 f"{folder}/fmap/{name}_acq-nordic_dir-{{d}}_run-0{{r}}_epi.{{ext}}",
                 d=("AP", "PA"), r=range(1, 7), ext=("nii.gz", "json")))
+            yield Expected("bids", "original field maps", s, ses, (
+                _fill(f"{folder}/fmap/{name}_dir-{{d}}_rec-original_run-0{{r}}_part-{{p}}_epi.nii.gz",
+                      d=("AP", "PA"), r=range(1, 7), p=("mag", "phase"))
+                + _fill(f"{folder}/fmap/{name}_rec-original_run-0{{r}}_part-{{p}}_phasediff.nii.gz",
+                        r=(1, 2, 3), p=("mag", "phase"))))
+            directions = ("",) if ses in SBREF_WITHOUT_DIRECTION.get(s, ()) else ("dir-AP_", "dir-PA_")
+            yield Expected("bids", "sbref", s, ses, _fill(
+                f"{folder}/func/{name}_{{d}}part-{{p}}_sbref.nii.gz", d=directions, p=("mag", "phase")))
             yield Expected("bids", "inplane anatomy", s, ses,
                            (f"{folder}/anat/{name}_acq-GRE_inplaneT2.nii.gz",))
         for ses in SESSIONS:
@@ -432,15 +483,18 @@ def _anatomy():
                     + ("acq-3DTSE_space-3T_T2w", "acq-TOFMRA_space-3T_angio", "space-3T_FLAIR",
                        "acq-GRE_space-3T_inplaneT2")))) for name in names))
         yield Expected("freesurfer", "surfaces", s, None, (
-            _fill(sub + "/surf/{h}.{x}", h=HEMIS, x=(
-                "white", "pial", "inflated", "sphere", "sphere.reg", "curv", "sulc", "thickness"))
-            + _fill(sub + "/label/{h}.{x}", h=HEMIS, x=("aparc.annot", "cortex.label"))))
+            _fill(sub + "/surf/{h}.{x}", h=HEMIS, x=FREESURFER_SURFACES.split())
+            + _fill(sub + "/label/{h}.{x}", h=HEMIS, x=FREESURFER_LABELS.split())))
         yield Expected("freesurfer", "volumes", s, None, _fill(
-            sub + "/mri/{x}.mgz", x=("T1", "orig", "brain", "aseg", "ribbon", "aparc+aseg")))
+            sub + "/mri/{x}.mgz", x=FREESURFER_VOLUMES.split()))
+        yield Expected("freesurfer", "statistics", s, None, (
+            _fill(sub + "/stats/{h}.{x}.stats", h=HEMIS, x=FREESURFER_STATS.split())
+            + _fill(sub + "/stats/{x}.stats", x=("aseg", "brainvol", "wmparc"))))
         # the projections to the flatmap were only made for 2p0mm
         yield Expected("pycortex", "subject", s, None, (
             (f"db/{sub}/overlays.svg", f"db/{sub}/cache/flatmask_1024.npz",
              f"db/{sub}/cache/flatverts_1024.npz")
+            + _fill(f"db/{sub}/anatomicals/{{x}}.nii.gz", x=("raw", "raw_wm", "aseg"))
             + _fill(f"db/{sub}/cache/flatpixel_res-2p0mm_1024_nearest_{{x}}.npz", x=("d0.8", "l32"))
             + _fill(f"db/{sub}/surfaces/{{x}}_{{h}}.gii", x=("flat", "inflated", "pia", "wm"), h=HEMIS)
             + _fill(f"db/{sub}/transforms/res-{{r}}/{{x}}", r=("0p5mm",) + RESOLUTIONS,
@@ -463,9 +517,9 @@ def _roi():
                 f"{sub}/fsnative_volume/atlas-{a}/res-{res}/cons-{c}/"
                 f"{sub}_atlas-{a}_res-{res}_cons-{c}_dseg.{ext}"
                 for a, c in segmentations for ext in ("nii.gz", "tsv")))
-        yield Expected("roi", "MNI volume 1p25mm", s, None, tuple(
-            f"{sub}/mni_volume/atlas-{a}/res-1p25mm/cons-{c}/"
-            f"{sub}_space-MNI152NLin2009cAsym_atlas-{a}_res-1p25mm_cons-{c}_dseg.{ext}"
+        yield Expected("roi", f"MNI volume {MNI_RESOLUTION}", s, None, tuple(
+            f"{sub}/mni_volume/atlas-{a}/res-{MNI_RESOLUTION}/cons-{c}/"
+            f"{sub}_space-{MNI_TEMPLATE}_atlas-{a}_res-{MNI_RESOLUTION}_cons-{c}_dseg.{ext}"
             for a, c in segmentations for ext in ("nii.gz", "tsv")))
 
 
@@ -696,6 +750,7 @@ def main(argv=None):
             gaps=("status", lambda s: (s == "gap").sum()),
             known_gaps=("status", lambda s: (s == "known gap").sum()))
         print(summary.to_string())
+        print("\n" + NOT_CHECKED)
     known = table[table.status == "known gap"]
     if len(known):
         print("\nKnown gaps")

@@ -49,11 +49,29 @@ def test_sizes_of_the_study(rows):
         n_files[r.store, r.kind] = n_files.get((r.store, r.kind), 0) + len(r.files)
     assert n_files["glmsingle", "design"] == 960
     assert n_files["eyetracking", "runs"] == 960 * 4
-    assert n_files["bids", "BOLD"] == (960 + 80) * 5 * 2
+    assert n_files["bids", "BOLD"] == (960 + 80 + 20) * 5 * 2      # 20 runs of ses-pRF1p6
+    # 8 subjects with 14 sessions and two second pRF sessions; 24 early ones without a direction
+    assert n_files["bids", "original field maps"] == 114 * 30
+    assert n_files["bids", "sbref"] == 90 * 4 + 24 * 2
     assert n_files["videos", "clips"] == 2179 * 2
     session = {r.session: len(r.files) for r in rows
                if (r.store, r.kind, r.subject) == ("glmsingle", "session maps 2p0mm", 1)}
     assert session[1] == 34 and session["fLocDur"] == 32          # no noise ceilings there
+
+
+@pytest.mark.parametrize("path", [
+    "sub-006/ses-05/func/sub-006_ses-05_dir-AP_part-mag_sbref.nii.gz",
+    "sub-001/ses-05/func/sub-001_ses-05_part-mag_sbref.nii.gz",
+    "sub-006/ses-05/fmap/sub-006_ses-05_dir-PA_rec-original_run-06_part-phase_epi.nii.gz",
+    "sub-006/ses-05/fmap/sub-006_ses-05_rec-original_run-03_part-mag_phasediff.nii.gz",
+    "sub-006/ses-fLocDur/func/sub-006_ses-fLocDur_task-fLoc_run-05_fix_events.tsv",
+    "sub-006/ses-fLocDur/func/sub-006_ses-fLocDur_task-Dur_run-05_metadata.json",
+    "sub-007/ses-pRF1p6/func/sub-007_ses-pRF1p6_task-pRF_run-10_apertures.h5",
+    "sub-006/mri/T2.mgz",
+    "sub-006/stats/lh.aparc.stats",
+])
+def test_kinds_that_were_forgotten_once(rows, path):
+    assert [r for r in rows if path in r.files]
 
 
 def test_aborted_runs_are_not_expected(rows):
@@ -187,11 +205,20 @@ def test_unknown_entries(root):
         str(root / "derivatives/eyetracking/sub-009")]
 
 
+def test_resampled_7t_maps_are_known(tmp_path):
+    store = tmp_path / _RELATIVE_LAYOUT["anatomy_7t"]
+    for folder in ("T1", "res-2p0mm", "res-1p25mm", "fsnative"):
+        (store / "sub-001" / folder).mkdir(parents=True)
+    (store / "README.md").write_text("x")
+    assert cov.unknown_entries(root_dir=tmp_path, stores=["anatomy_7t"]) == []
+
+
 def test_command(root, tmp_path_factory, capsys):
     csv = tmp_path_factory.mktemp("out") / "table.csv"
     args = ["--root", str(root), "--store", "eyetracking", "--sub", "1", "--csv", str(csv)]
     assert cov.main(args) == 0
-    assert "No new gaps." in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "No new gaps." in out and cov.NOT_CHECKED in out
     assert len(pd.read_csv(csv)) == 12
     next((root / "derivatives/eyetracking/sub-001/ses-02").glob("*run-07*samples*")).unlink()
     assert cov.main(args) == 1
