@@ -17,10 +17,12 @@ import nibabel as nib
 
 from AOTaccess.config import Config
 from AOTaccess.errors import DataNotFoundError
-from AOTaccess.grayordinates import Grayordinates
+from AOTaccess.grayordinates import Grayordinates, normalize_hemi
+from AOTaccess.naming import fmt_sub
 
 
-# User-facing volume-space label -> ROI manifest template-key prefix.
+# User-facing volume-space label -> ROI manifest template-key prefix. The name
+# of the MNI template in the store (its manifest's `spaces`) is accepted too.
 # Following the project convention adopted 2026-05-22: `T1w` is the canonical
 # label for the subject-native volume, `MNI` for the standard volume; bare
 # `fsnative` and `fsaverage` are reserved for cortical surfaces.
@@ -34,13 +36,12 @@ from AOTaccess.grayordinates import Grayordinates
 #
 #     _VOLUME_SPACE_ALIASES = {"T1w": "T1w", "MNI": "MNI"}
 #
-# Everything else (defaults, surface methods, _resolve_volume_space) is
+# Everything else (defaults, surface methods, ROIAccess._volume_space) is
 # already canonical and needs no further change.
 _VOLUME_SPACE_ALIASES = {
     "T1w": "fsnative",
     "MNI": "mni",
-    "MNI152NLin2009cAsym": "mni",   # BIDS-canonical alias
-    "epi": "fsnative",              # legacy alias, kept transitionally
+    "epi": "fsnative",  # legacy alias, kept transitionally
 }
 
 # Spaces accepted by surface methods.
@@ -57,25 +58,6 @@ _PREFERRED_CONS = "balanced"
 # Vertices per hemisphere of the fsLR mesh each CIFTI density label stands for.
 _FSLR_VERTICES = {"32k": 32492, "170k": 59292}
 _N_GRAYORDINATES_170K = 170494
-
-
-def _resolve_volume_space(space):
-    """Validate a volume-method `space` arg and return its manifest prefix.
-
-    Rejects surface labels (`fsnative`, `fsaverage`) with a clear hint.
-    """
-    if space in _SURFACE_SPACES:
-        raise ValueError(
-            f"{space!r} is a surface space; for volumetric ROI masks use "
-            f"space='T1w' (subject-native) or space='MNI'. Surface methods "
-            f"(read_surface_label) take {space!r}."
-        )
-    if space not in _VOLUME_SPACE_ALIASES:
-        raise ValueError(
-            f"Unknown volume space {space!r}. "
-            f"Valid: {sorted(_VOLUME_SPACE_ALIASES)}."
-        )
-    return _VOLUME_SPACE_ALIASES[space]
 
 
 class ROIAccess:
@@ -126,6 +108,8 @@ class ROIAccess:
 
     def atlas_info(self, atlas: str):
         """Return manifest metadata for an atlas (citation, source files, ...)."""
+        if atlas not in self.manifest["atlases"]:
+            raise ValueError(f"Unknown atlas {atlas!r}. Available: {self.atlases()}")
         return self.manifest["atlases"][atlas]
 
     def spaces(self):
@@ -155,9 +139,9 @@ class ROIAccess:
         """List available resolutions for a volumetric space ('T1w' / 'MNI').
 
         The spaces differ: subject-native volumes are built at both
-        ``2p0mm`` and ``1p25mm``, MNI volumes at ``1p25mm`` only.
+        ``2p0mm`` and ``1p25mm``, MNI volumes at one resolution only.
         """
-        key = _resolve_volume_space(space)
+        key = self._volume_space(space)
         return list(self.manifest["resolutions"][key])
 
     def subjects(self):
@@ -257,19 +241,33 @@ class ROIAccess:
         return bool(self.build_status().get("completed", False))
 
     # ------------------------------------------------------------------
-    # subject token helpers
+    # subject and space names
     # ------------------------------------------------------------------
-    @staticmethod
-    def _sub_token(sub):
-        """Zero-padded subject token: 1 -> '001', 'sub-001' -> '001'."""
-        if isinstance(sub, int):
-            return f"{sub:03d}"
-        s = str(sub)
-        return s[len("sub-"):] if s.startswith("sub-") else s
+    def _volume_space(self, space):
+        """Validate a volume-method `space` arg and return its manifest prefix.
+
+        Rejects surface labels (`fsnative`, `fsaverage`) with a clear hint, and
+        MNI templates other than the one this store was built in.
+        """
+        if space in _SURFACE_SPACES:
+            raise ValueError(
+                f"{space!r} is a surface space; for volumetric ROI masks use "
+                f"space='T1w' (subject-native) or space='MNI'. Surface methods "
+                f"(read_surface_label) take {space!r}."
+            )
+        templates = [s for s in self.manifest.get("spaces", []) if s.startswith("MNI")]
+        if space in templates:
+            return "mni"
+        if space not in _VOLUME_SPACE_ALIASES:
+            raise ValueError(
+                f"Unknown volume space {space!r}. "
+                f"Valid: {sorted([*_VOLUME_SPACE_ALIASES, *templates])}."
+            )
+        return _VOLUME_SPACE_ALIASES[space]
 
     def _sub_key(self, sub):
         """Subject key as used in the manifest 'subjects' mapping, 'sub-001'."""
-        return f"sub-{self._sub_token(sub)}"
+        return f"sub-{fmt_sub(sub)}"
 
     def _sub_entry(self, sub):
         """Manifest entry for a subject; DataNotFoundError if absent.
@@ -302,7 +300,7 @@ class ROIAccess:
 
     def available_atlases(self, sub, space: str = "T1w"):
         """Atlases with volumetric products on disk for one subject."""
-        return self._available_atlases(sub, _resolve_volume_space(space))
+        return self._available_atlases(sub, self._volume_space(space))
 
     def _available_atlases(self, sub, space_key):
         """:meth:`available_atlases` keyed by a resolved space prefix."""
@@ -317,7 +315,7 @@ class ROIAccess:
 
     def available_resolutions(self, sub, atlas="wang_2015", space="T1w"):
         """Resolutions on disk for one (subject, atlas, space)."""
-        key = _resolve_volume_space(space)
+        key = self._volume_space(space)
         base = self._volume_dir(sub, atlas, key)
         if not base.exists():
             return []
@@ -334,7 +332,7 @@ class ROIAccess:
         ``'labels'`` (a labels-preserving resample), the surface-sampled
         atlases ship the other eight. Cached per lookup.
         """
-        return self._available_cons(sub, atlas, _resolve_volume_space(space), res)
+        return self._available_cons(sub, atlas, self._volume_space(space), res)
 
     def _available_cons(self, sub, atlas, space_key, res):
         """:meth:`available_cons` keyed by an already-resolved space prefix.
@@ -390,7 +388,7 @@ class ROIAccess:
         """Fill in a ``res=None`` default from the manifest, per space.
 
         The spaces are built at different resolutions (subject-native at
-        2p0mm and 1p25mm, MNI at 1p25mm only), so a single hardcoded
+        2p0mm and 1p25mm, MNI at one only), so a single hardcoded
         default cannot be right for both.
         """
         if res is not None:
@@ -458,7 +456,8 @@ class ROIAccess:
         ``template_key`` is one of :meth:`template_keys`; keyword arguments
         supply the template's ``{...}`` placeholders and are validated against
         the template's declared parameter list. ``sub`` may be an int or a
-        'sub-XXX' string and is normalised to the bare token.
+        'sub-XXX' string and is normalised to the bare token; ``hemi`` may be
+        'L'/'R' or 'lh'/'rh'.
         """
         templates = self.manifest["path_templates"]
         if template_key not in templates:
@@ -470,7 +469,9 @@ class ROIAccess:
         required = set(spec["parameters"])
         params = dict(params)
         if "sub" in params:
-            params["sub"] = self._sub_token(params["sub"])
+            params["sub"] = fmt_sub(params["sub"])
+        if "hemi" in params:
+            params["hemi"] = normalize_hemi(params["hemi"])
         missing = required - set(params)
         unexpected = set(params) - required
         if missing or unexpected:
@@ -491,10 +492,10 @@ class ROIAccess:
         'L'/'R' resolves the per-hemisphere mask. ``space`` is 'T1w'
         (the EPI grid) or 'MNI'. ``res`` and ``cons`` default to what the
         store actually offers for this space and atlas — 2p0mm/balanced
-        where available, otherwise the sole built alternative (MNI is
-        1p25mm-only; ``fs_aseg`` is ``cons='labels'``-only).
+        where available, otherwise the sole built alternative (MNI volumes
+        have one resolution; ``fs_aseg`` is ``cons='labels'``-only).
         """
-        sp = _resolve_volume_space(space)
+        sp = self._volume_space(space)
         res = self._resolve_res(sp, res)
         cons = self._resolve_cons(sub, atlas, sp, res, cons)
         kind = "per_hemi" if hemi is not None else "bilateral"
@@ -528,7 +529,7 @@ class ROIAccess:
 
         ``res`` and ``cons`` default as in :meth:`mask_path`.
         """
-        sp = _resolve_volume_space(space)
+        sp = self._volume_space(space)
         res = self._resolve_res(sp, res)
         cons = self._resolve_cons(sub, atlas, sp, res, cons)
         kind = "per_hemi" if hemi is not None else "bilateral"
@@ -575,13 +576,16 @@ class ROIAccess:
     # group probabilistic maps
     # ------------------------------------------------------------------
     def group_probseg_path(self, roi, hemi, atlas="wang_2015",
-                           res="1p25mm", cons="balanced"):
-        """Path to a group probabilistic segmentation (MNI) for one ROI."""
-        return self.resolve("group_mni_probseg_per_hemi",
-                            atlas=atlas, roi=roi, hemi=hemi, res=res, cons=cons)
+                           res=None, cons="balanced"):
+        """Path to a group probabilistic segmentation (MNI) for one ROI.
+
+        ``res`` defaults to the resolution of the store's MNI volumes.
+        """
+        return self.resolve("group_mni_probseg_per_hemi", atlas=atlas, roi=roi, hemi=hemi,
+                            res=self._resolve_res("mni", res), cons=cons)
 
     def read_group_probseg(self, roi, hemi, atlas="wang_2015",
-                           res="1p25mm", cons="balanced"):
+                           res=None, cons="balanced"):
         """Load a group probabilistic segmentation (MNI) as a float ndarray."""
         path = self.group_probseg_path(roi, hemi, atlas, res, cons)
         if not path.exists():
@@ -592,15 +596,16 @@ class ROIAccess:
     # group majority-vote (MNI) masks
     # ------------------------------------------------------------------
     def group_majority_path(self, roi, hemi, atlas="wang_2015",
-                            res="1p25mm", cons="balanced"):
-        """Path to a group majority-voted mask (MNI) for one ROI."""
-        return self.resolve(
-            "group_mni_majority_per_hemi",
-            atlas=atlas, roi=roi, hemi=hemi, res=res, cons=cons,
-        )
+                            res=None, cons="balanced"):
+        """Path to a group majority-voted mask (MNI) for one ROI.
+
+        ``res`` defaults to the resolution of the store's MNI volumes.
+        """
+        return self.resolve("group_mni_majority_per_hemi", atlas=atlas, roi=roi, hemi=hemi,
+                            res=self._resolve_res("mni", res), cons=cons)
 
     def read_group_majority(self, roi, hemi, atlas="wang_2015",
-                            res="1p25mm", cons="balanced"):
+                            res=None, cons="balanced"):
         """Load a group majority-voted mask (MNI) as a boolean ndarray."""
         path = self.group_majority_path(roi, hemi, atlas, res, cons)
         if not path.exists():

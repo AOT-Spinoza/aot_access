@@ -35,6 +35,47 @@ def test_default_resolution_is_space_aware(synthetic_roi):
     assert r.read_mask(1, "AAA", atlas="demo", space="MNI").sum() > 0
 
 
+def _edit_manifest(root, edit):
+    path = root / "derivatives/roi/MANIFEST.yaml"
+    manifest = yaml.safe_load(path.read_text())
+    edit(manifest)
+    path.write_text(yaml.safe_dump(manifest))
+
+
+def test_the_mni_template_is_the_one_of_the_store(synthetic_roi):
+    """A template the store does not hold is an error, whatever it was built in before."""
+    old, new = "MNI152NLin2009cAsym", "MNI152NLin6Asym"
+    for held, other in ((old, new), (new, old)):
+        _edit_manifest(synthetic_roi, lambda m: m.update(spaces=["fsnative", held]))
+        r = ROIAccess(root_dir=synthetic_roi)
+        expected = r.mask_path(1, "AAA", atlas="demo", space="MNI")
+        assert r.mask_path(1, "AAA", atlas="demo", space=held) == expected
+        assert r.available_atlases(1, space=held) == ["demo"]
+        with pytest.raises(ValueError, match=f"{other}.*{held}"):
+            r.mask_path(1, "AAA", atlas="demo", space=other)
+
+
+def test_group_maps_default_to_the_resolution_of_the_store(synthetic_roi):
+    template = {"template": "group/{atlas}_{hemi}_{roi}_{res}_{cons}.nii.gz",
+                "parameters": ["atlas", "hemi", "roi", "res", "cons"]}
+
+    def edit(manifest):
+        manifest["resolutions"]["mni"] = ["1p6mm"]
+        for kind in ("probseg", "majority"):
+            manifest["path_templates"][f"group_mni_{kind}_per_hemi"] = template
+
+    _edit_manifest(synthetic_roi, edit)
+    r = ROIAccess(root_dir=synthetic_roi)
+    for path in (r.group_probseg_path, r.group_majority_path):
+        assert path("AAA", "lh", atlas="demo").name == "demo_L_AAA_1p6mm_balanced.nii.gz"
+        assert "1p25mm" in path("AAA", "L", atlas="demo", res="1p25mm").name
+
+
+def test_unknown_atlas_lists_the_atlases(synthetic_roi):
+    with pytest.raises(ValueError, match="'wang'.*demo.*seg"):
+        ROIAccess(root_dir=synthetic_roi).atlas_rois("wang")
+
+
 def test_default_cons_falls_back_to_an_atlas_sole_level(synthetic_roi):
     """'seg' ships only cons-labels; 'demo' keeps 'balanced'."""
     r = ROIAccess(root_dir=synthetic_roi)

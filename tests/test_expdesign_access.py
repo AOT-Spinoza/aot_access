@@ -94,6 +94,9 @@ def test_reference_images_with_and_without_a_direction(dataset):
     assert bids.read_sbref(1, 1, dir="PA").get_fdata().max() == 1
     with pytest.raises(DataNotFoundError, match="dir-AP_part-mag_sbref"):
         bids.read_sbref(1, 1, dir="AP")
+    (func / "sub-001_ses-01_part-mag_sbref.nii.gz").unlink()
+    with pytest.raises(DataNotFoundError, match="pass dir='AP' or dir='PA'"):
+        bids.read_sbref(1, 1)
 
 
 @pytest.mark.parametrize("read", [

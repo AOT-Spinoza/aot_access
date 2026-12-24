@@ -85,6 +85,14 @@ def test_anatomy_root_prefers_the_settings(tmp_path):
     assert Config(settings_path=settings).anatomy_root() == anatomy
 
 
+def test_anatomy_root_does_not_leave_the_settings_for_another_dataset(tmp_path, monkeypatch):
+    """A copy whose anatomy is absent must say so, not read that of the cluster."""
+    monkeypatch.setattr("AOTaccess.config._ANATOMY_ROOTS", (str(tmp_path),))
+    settings = tmp_path / "settings.yml"
+    settings.write_text(yaml.safe_dump({"paths": {"anatomy": str(tmp_path / "absent")}}))
+    assert Config(settings_path=settings).anatomy_root() == tmp_path / "absent"
+
+
 def test_anatomy_root_without_a_settings_entry(settings_file, monkeypatch, tmp_path):
     monkeypatch.setattr("AOTaccess.config._ANATOMY_ROOTS", (str(tmp_path / "no"), str(tmp_path)))
     assert Config(settings_path=settings_file).anatomy_root() == tmp_path

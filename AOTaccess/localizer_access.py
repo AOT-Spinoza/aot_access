@@ -39,6 +39,7 @@ import pandas as pd
 from AOTaccess.config import Config
 from AOTaccess.errors import DataNotFoundError
 from AOTaccess.grayordinates import Grayordinates
+from AOTaccess.naming import fmt_sub
 
 # File name endings in localizers/cifti, by their `desc` entity
 _CIFTI_SUFFIXES = {
@@ -164,14 +165,6 @@ class LocalizerAccess:
     # ------------------------------------------------------------------
     # path resolution
     # ------------------------------------------------------------------
-    @staticmethod
-    def _sub_token(sub):
-        """Zero-padded subject token: 1 -> '001', 'sub-001' -> '001'."""
-        if isinstance(sub, int):
-            return f"{sub:03d}"
-        s = str(sub)
-        return s[len("sub-"):] if s.startswith("sub-") else s
-
     def resolve(self, localizer: str, template_key: str, **params):
         """Resolve a manifest path template to an absolute Path.
 
@@ -188,7 +181,7 @@ class LocalizerAccess:
         required = set(spec["parameters"])
         params = dict(params)
         if "sub" in params:
-            params["sub"] = self._sub_token(params["sub"])
+            params["sub"] = fmt_sub(params["sub"])
         missing = required - set(params)
         unexpected = set(params) - required
         if missing or unexpected:
@@ -260,7 +253,7 @@ class LocalizerAccess:
         session = manifest["session"]
         # The pRF manifest names no task; its session is named after the task.
         task = manifest.get("task", session[len("ses-"):])
-        sub = f"sub-{self._sub_token(sub)}"
+        sub = f"sub-{fmt_sub(sub)}"
         suffix = _CIFTI_SUFFIXES[desc]
         if run is not None:
             suffix = suffix.format(run=int(run))
@@ -297,7 +290,11 @@ class LocalizerAccess:
         * ``session_trial``: place among the 660 trials of ``ses-fLocDur``, in
           which the two localizers alternated;
         * ``series_volume``: place among the 30 trials of its condition, which
-          is the volume in ``read_map(localizer, sub, <condition>)``.
+          is the volume in ``read_map("floc", sub, category)`` or
+          ``read_map("time", sub, label)``.
+
+        The ``condition`` column is something else: the part of the file name
+        that :meth:`GLMSingleAccess.read_condition_betas` takes.
 
         Raises ValueError for ``prf``, which has no trials.
         """
@@ -344,7 +341,8 @@ class LocalizerAccess:
             ``(rows, voxels)``. **Voxels outside the analysed mask are 0**, not
             NaN; the mask is the manifest's ``mask`` path template. All trials
             take about 0.7 GB of memory at 2 mm and 3 GB at 1.25 mm; one
-            condition alone is ``read_map(localizer, sub, <condition>)``.
+            condition alone is ``read_map(localizer, sub, name)``, with a name
+            from :meth:`conditions`.
 
             The rows are those of :meth:`read_trials`, or with ``mean=True``
             the names in :meth:`conditions`.

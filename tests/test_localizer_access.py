@@ -2,6 +2,7 @@
 
 import shutil
 
+import numpy as np
 import pytest
 
 from AOTaccess.localizer_access import LocalizerAccess
@@ -27,6 +28,7 @@ def test_map_path_for_model_independent_map(synthetic_localizers):
     la = LocalizerAccess(root_dir=synthetic_localizers)
     path = la.map_path("demo", "sub-001", "beta")
     assert path.name == "sub-001_model-m1_res-2p0mm_beta.nii.gz"
+    assert la.map_path("demo", np.int64(1), "beta") == path
 
 
 def test_unknown_map_raises(synthetic_localizers):

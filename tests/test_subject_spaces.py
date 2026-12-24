@@ -97,7 +97,9 @@ def _write_events(root, ses, movies):
         for i in range(84):
             name = "blank" if i % 7 == 0 else "stim/{:04d}_{}.mp4".format(*next(movies))
             rows += [f"{i + 2}\t{i}\tfix_pre\t", f"{i + 2}\t{i}.5\tmovie\t{name}"]
-        (func / f"sub-001_ses-{ses:02d}_task-AOT_run-{run:02d}_events.tsv").write_text("\n".join(rows) + "\n")
+        stem = f"sub-001_ses-{ses:02d}_task-AOT_run-{run:02d}"
+        (func / f"{stem}_events.tsv").write_text("\n".join(rows) + "\n")
+        (func / f"{stem}_expsettings.yml").touch()
         (prep / f"sub-001_ses-{ses:02d}_run-{run:02d}_bold.nii.gz").touch()
 
 
@@ -121,6 +123,10 @@ def _write_rois(d):
             nib.Nifti1Image(mask, np.eye(4)),
             sub / f"fsnative_volume/atlas-{atlas}/res-2p0mm/cons-balanced/{roi}.nii.gz",
         )
+    for (roi, hemi), at in {("A", "L"): 4, ("A", "R"): 6, ("B_left", "L"): 5}.items():
+        mask = np.zeros(GRID, dtype=np.uint8)
+        mask.flat[at] = 1
+        _save(nib.Nifti1Image(mask, np.eye(4)), sub / f"fsnative_volume/demo_{hemi}_{roi}.nii.gz")
     # The label files keep the medial wall and leave subcortex out.
     for atlas, left, right in (
         ("demo", {5: 1, 9: 1, 40000: 2, 7: 2}, {5: 1}),
@@ -148,6 +154,10 @@ def _write_rois(d):
             "fsnative_volume_mask_bilateral": {
                 "template": "sub-{sub}/fsnative_volume/atlas-{atlas}/res-{res}/cons-{cons}/{roi}.nii.gz",
                 "parameters": ["sub", "atlas", "roi", "res", "cons"],
+            },
+            "fsnative_volume_mask_per_hemi": {
+                "template": "sub-{sub}/fsnative_volume/{atlas}_{hemi}_{roi}.nii.gz",
+                "parameters": ["sub", "atlas", "roi", "hemi", "res", "cons"],
             },
             "cifti_170k_dlabel": {"template": "group/{atlas}.dlabel.nii", "parameters": ["atlas"]},
         },
@@ -328,6 +338,10 @@ def test_arguments_that_make_no_sense_are_refused(sub):
         (dict(space="fsLR", mask=np.ones(12, bool)), "mask shape"),
         (dict(space="fsnative", hemi="L", mask=np.ones(9, bool)), "mask shape"),
         (dict(space="fsnative", mask=np.zeros(9, bool)), "Nothing selected"),
+        (dict(mask=np.zeros(17, bool)), "Nothing selected"),
+        (dict(mask=np.full(GRID, np.nan)), "contains NaN"),
+        (dict(space="fsnative", mask=np.full(9, np.nan)), "contains NaN"),
+        (dict(space="fsLR", mask=np.full(13, np.nan)), "contains NaN"),
     ):
         for call in (
             lambda **k: sub.get_betas(1, **k),
@@ -341,6 +355,39 @@ def test_arguments_that_make_no_sense_are_refused(sub):
             sub.get_betas(1, space=space, nc_threshold=0.1)
 
 
+def test_a_map_written_by_to_cifti_is_not_a_mask(sub):
+    """Its NaN outside the selection would count as selected."""
+    kwargs = dict(structure="THALAMUS_LEFT")
+    saved = sub.to_cifti(np.ones(2), **kwargs).get_fdata()[0]
+    with pytest.raises(ValueError, match="contains NaN"):
+        sub.grayordinates().to_cifti(np.ones(13), mask=saved)
+    raw = sub.get_betas(1, space="fsLR", **kwargs)
+    np.testing.assert_array_equal(sub.get_betas(1, space="fsLR", mask=saved > 0), raw)
+
+
+def test_an_roi_outside_the_brain_mask_is_not_silently_lost(sub):
+    """The default mask is cortex, so it cuts away subcortical ROIs."""
+    sub._brain_mask = np.zeros(GRID, dtype=bool)
+    sub._brain_mask.flat[[5, 6]] = True
+    with pytest.warns(UserWarning, match="Only 1 of the 3 voxels.*default_mask='ncsnr'"):
+        assert sub.get_roi_mask(["A", "B_left"], atlas="demo").sum() == 1
+    with pytest.warns(UserWarning), pytest.raises(ValueError, match="Nothing selected.*'ncsnr'"):
+        sub.get_betas(1, roi="A", atlas="demo")
+
+
+def test_roi_mask_of_one_hemisphere(sub):
+    """B_left has no file on the right, which is no error as long as it has one on the left."""
+    def voxels(*args):
+        return np.flatnonzero(sub.get_roi_mask(args[0], atlas="demo", hemi=args[1])).tolist()
+
+    assert voxels("A", "lh") == voxels("A", "L") == [4]
+    assert voxels("all", "L") == [4, 5]
+    assert voxels("all", "R") == [6]
+    for roi in ("B_left", "C"):
+        with pytest.raises(DataNotFoundError, match=roi):
+            sub.get_roi_mask(roi, atlas="demo", hemi="R")
+
+
 def test_other_glm_types_have_no_surface_betas(dataset):
     sub = AOTSubject(1, config=Config(root_dir=dataset[0]), glmtype="TYPEB_FITHRF")
     with pytest.raises(ValueError, match="TYPED"):
@@ -352,6 +399,21 @@ def test_video_or_run_that_was_not_shown(sub):
         sub.get_video_betas(999, space="fsLR")
     with pytest.raises(DataNotFoundError, match="run=11"):
         sub.get_run_betas(1, 11, space="fsLR")
+
+
+def test_labels_and_numbers_from_a_table_name_the_same_trials(sub, dataset):
+    raw = dataset[1][2]["fsLR"][144:216]
+    for ses, run in (("ses-02", "run-03"), ("02", "03"), (np.float64(2), np.int64(3))):
+        np.testing.assert_array_equal(
+            sub.get_run_betas(ses, run, space="fsLR", zscore=False), raw)
+    # the video column has gaps and therefore holds floats
+    video = sub.trial_table().video.iloc[1]
+    assert video == 1 and isinstance(video, float)
+    for space in SPACES:
+        np.testing.assert_array_equal(
+            sub.get_video_betas(video, space=space), sub.get_video_betas(1, space=space))
+    same = AOTSubject(np.int64(1), config=sub.config)
+    assert same.sessions() == [1, 2] and len(same.trial_table()) == 2 * 840
 
 
 # ----- trial table ----------------------------------------------------------
@@ -383,6 +445,31 @@ def test_trial_table_refuses_events_that_do_not_fit_the_betas(dataset, tmp_path,
     next((root / "derivatives/aot_prep/sub-001/ses-02/func").glob("*run-04*")).unlink()
     with pytest.raises(ValueError, match="ses=2.*648 non-blank movies.*720 trials"):
         AOTSubject(1, config=Config(root_dir=root)).trial_table()
+
+
+def test_trial_table_may_be_edited(sub, dataset):
+    sub.trial_table().sort_values("video", inplace=True)
+    np.testing.assert_array_equal(
+        sub.get_run_betas(2, 3, space="fsLR", zscore=False), dataset[1][2]["fsLR"][144:216])
+
+
+@pytest.mark.parametrize("store, space", [("surface", "fsnative"), ("cifti", "fsLR")])
+def test_a_copy_with_the_betas_of_one_space(dataset, tmp_path, store, space):
+    """Those betas and BIDS are all that is needed; the volumes are not."""
+    glmsingle = tmp_path / "derivatives/glmsingle"
+    glmsingle.mkdir(parents=True)
+    (glmsingle / store).symlink_to(dataset[0] / "derivatives/glmsingle" / store)
+    (tmp_path / "bids").symlink_to(dataset[0] / "bids")
+    sub = AOTSubject(1, config=Config(root_dir=tmp_path))
+    assert len(sub.trial_table()) == 2 * 840
+    raw = dataset[1][2][space]
+    np.testing.assert_array_equal(sub.get_run_betas(2, 3, space=space, zscore=False), raw[144:216])
+    assert sub.get_video_betas(360, space=space).shape == (2, raw.shape[1])
+
+
+def test_a_subject_without_data_is_an_error(dataset):
+    with pytest.raises(DataNotFoundError, match="sub=9.*glmsingle"):
+        AOTSubject(9, config=Config(root_dir=dataset[0])).trial_table()
 
 
 def test_trial_table_works_without_any_betas(dataset, tmp_path):
@@ -445,6 +532,23 @@ def test_to_gifti_fslr(sub, dataset):
     np.testing.assert_array_equal(everything, expected)
     kwargs = dict(space="fsLR", structure="cortex", hemi="R")
     np.testing.assert_array_equal(sub.to_gifti(sub.get_betas(1, **kwargs)[0], **kwargs).agg_data(), expected)
+
+
+@pytest.mark.parametrize("space, n_mesh", [("fsnative", N_VERTICES), ("fsLR", {"L": 59292, "R": 59292})])
+def test_to_gifti_of_an_roi_in_one_hemisphere(sub, space, n_mesh):
+    """A loop over both hemispheres works; the side without the ROI is empty."""
+    kwargs = dict(roi="B_left", atlas="demo", space=space)
+    values = sub.get_betas(1, **kwargs)[0]
+    left, right = (sub.to_gifti(values, hemi=h, **kwargs).agg_data() for h in "LR")
+    np.testing.assert_array_equal(left[~np.isnan(left)], values[~np.isnan(values)])
+    assert np.isnan(right).all() and len(right) == n_mesh["R"]
+
+
+def test_to_gifti_refuses_a_selection_without_cortex(sub):
+    for structure in ("THALAMUS_LEFT", "subcortex"):
+        n = sub.get_betas(1, space="fsLR", structure=structure, hemi="L").shape[1]
+        with pytest.raises(ValueError, match="No cortex"):
+            sub.to_gifti(np.zeros(n), hemi="L", space="fsLR", structure=structure)
 
 
 def test_writers_refuse_values_of_another_selection(sub):
@@ -605,17 +709,25 @@ def test_real_fslr(aot_config):
 
 
 @pytest.mark.cluster
-def test_real_fslr_tracks_the_volume(aot_config):
-    """Independent of file order: both spaces must show the same trial-to-trial signal.
+def test_real_spaces_have_the_same_trial_order(aot_config):
+    """Independent of the trial files: all spaces show the same trial-to-trial signal.
 
-    The mean over V1 vertices and over V1 voxels come from different files, so a
-    shifted trial axis in either would destroy their correlation.
+    The means over an area come from different files, so a shifted trial axis in
+    one of them would destroy their correlation.
     """
+    def assert_same_trials(a, b):
+        assert np.corrcoef(a, b)[0, 1] > 0.95
+        assert abs(np.corrcoef(a[1:], b[:-1])[0, 1]) < 0.7
+
     sub = AOTSubject(6, config=aot_config)
     volume = sub.get_betas(5, roi=["V1v", "V1d"], zscore=True).mean(axis=1)
     surface = np.nanmean(sub.get_betas(5, space="fsnative", roi=["V1v", "V1d"], zscore=True), axis=1)
-    assert np.corrcoef(volume, surface)[0, 1] > 0.95
-    assert abs(np.corrcoef(volume[1:], surface[:-1])[0, 1]) < 0.7
+    assert_same_trials(volume, surface)
+    for hemi in "LR":
+        fsnative = np.nanmean(sub.get_betas(5, space="fsnative", hemi=hemi, zscore=True), axis=1)
+        fslr = np.nanmean(
+            sub.get_betas(5, space="fsLR", structure="cortex", hemi=hemi, zscore=True), axis=1)
+        assert_same_trials(fsnative, fslr)
 
 
 @pytest.mark.cluster

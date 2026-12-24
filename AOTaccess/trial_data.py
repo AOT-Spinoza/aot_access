@@ -18,9 +18,11 @@ event, and adds columns from three other sources. The prefix names the source.
     ``gaze_median_pupil``     median pupil area (blinks interpolated), EyeLink units
     ========================  ==================================================
 
-    Values are given for runs that failed quality control too: select with
-    ``table[table.gaze_included]``. A run without eye tracking (sub-006 ses-09
-    run-02) has missing values throughout.
+    Medians and dispersion are taken over the valid samples, without the extra
+    filters of ``read_trial_gaze(apply_filters=True)``, and are missing when no
+    sample is valid. Values are given for runs that failed quality control too:
+    select with ``table[table.gaze_included]``. A run without eye tracking
+    (sub-006 ses-09 run-02) has missing values throughout.
 
 ``mem_`` : memory task at the end of the session (``task-memory``)
     ========================  ==================================================

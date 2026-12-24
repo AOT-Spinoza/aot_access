@@ -9,15 +9,12 @@ Paths are built without touching disk (like the other access classes); readers
 raise :class:`DataNotFoundError` when the requested file is missing.
 """
 
-import re
-
 import nibabel as nib
 
 from AOTaccess.config import Config
 from AOTaccess.errors import DataNotFoundError
 from AOTaccess.naming import fmt_sub
 
-_NUMERIC = re.compile(r"^\d+$")
 _HEMIS = ("lh", "rh")
 _SURF_KINDS = ("pial", "pial.T2", "white", "smoothwm", "inflated", "sphere", "area")
 
@@ -37,22 +34,16 @@ class FreeSurferAccess:
     # directory / subject resolution
     # ------------------------------------------------------------------
     def _subject_name(self, sub, variant=None):
-        if isinstance(sub, int):
-            base = f"sub-{fmt_sub(sub)}"
+        text = fmt_sub(sub)  # may be a full directory name without "sub-"
+        if text.isdigit():
+            base = f"sub-{int(text):03d}"
+        elif str(sub).startswith("sub-"):
+            base = str(sub)
         else:
-            text = str(sub)
-            if _NUMERIC.match(text):
-                base = f"sub-{fmt_sub(int(text))}"
-            elif re.match(r"^sub-\d+$", text):
-                base = text
-            elif text.startswith("sub-"):
-                # full directory name, e.g. sub-004_old_problematic
-                base = text
-            else:
-                raise ValueError(
-                    f"Unrecognised subject identifier {sub!r}; expected an int "
-                    f"like 4, '4', 'sub-004' or a full directory name 'sub-004_x'"
-                )
+            raise ValueError(
+                f"Unrecognised subject identifier {sub!r}; expected an int "
+                f"like 4, '4', 'sub-004' or a full directory name 'sub-004_x'"
+            )
         if variant:
             base = f"{base}_{str(variant).strip('_')}"
         return base

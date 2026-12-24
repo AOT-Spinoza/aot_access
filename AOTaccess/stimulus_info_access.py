@@ -8,16 +8,10 @@ import csv
 import json
 
 from AOTaccess.config import Config
-from AOTaccess.errors import DataNotFoundError
+from AOTaccess.errors import DataNotFoundError, require
 
 # NOTE: `torch` is imported lazily inside the `_temp_*` methods that need it,
 # so the rest of the API stays importable without that heavy dependency.
-
-
-def _require(path, what):
-    """Raise :class:`DataNotFoundError` naming ``what`` and ``path`` if absent."""
-    if not path.exists():
-        raise DataNotFoundError(f"{what} not found: {path}")
 
 
 class StimuliInfoAccess:
@@ -297,7 +291,7 @@ class StimuliInfoAccess:
             / "qwen_description"
             / f"{video_id:04d}_{direction}.txt"
         )
-        _require(filepath, f"Qwen description (video={video_id}, direction={direction!r})")
+        require(filepath, f"Qwen description (video={video_id}, direction={direction!r})")
         with open(filepath, "r") as f:
             return f.read()
          
@@ -318,7 +312,7 @@ class StimuliInfoAccess:
             / "qwen_embedding"
             / f"{video_id:04d}_{direction}_embedding.json"
         )
-        _require(filepath, f"Qwen embedding (video={video_id}, direction={direction!r})")
+        require(filepath, f"Qwen embedding (video={video_id}, direction={direction!r})")
         with open(filepath, "r") as f:
             data = json.load(f)
         embedding = data["data"][0]["embedding"]
@@ -342,7 +336,7 @@ class StimuliInfoAccess:
             / "sbert_embeddings"
             / f"{video_id:04d}_{direction}.npy"
         )
-        _require(filepath, f"SBERT embedding (video={video_id}, direction={direction!r})")
+        require(filepath, f"SBERT embedding (video={video_id}, direction={direction!r})")
         return np.load(filepath)
 
     def _temp_read_sbert_embeddings_PCA(self, video_id: int, direction: str = "fw"):
@@ -862,51 +856,69 @@ class StimuliInfoAccess:
             payload, encoder_key="clipL", artifact_file=artifact_file
         )
 
+    def _read_detections(self, folder, video_id, direction, what):
+        """``{frame: {name: array}}`` of an annotation file with one group per frame.
+
+        Frames in which nothing was detected are left out. When nothing was
+        detected in the whole clip, a ``.txt`` file says so and the result is
+        empty.
+        """
+        model = folder.split("/")[1]
+        path = (
+            self.get_video_annotation_dir(video_id, direction)
+            / folder / f"{video_id:04d}_{direction}_{model}.hdf5"
+        )
+        if path.with_suffix(".txt").exists():
+            return {}
+        require(path, f"{what} (video={video_id}, direction={direction!r})")
+        with h5py.File(path, "r") as f:
+            return {
+                frame: {
+                    name: data.asstr()[()] if h5py.check_string_dtype(data.dtype) else data[()]
+                    for name, data in f[str(frame)].items()
+                }
+                for frame in sorted(map(int, f))
+                if all(data.size for data in f[str(frame)].values())
+            }
+
     def read_semantic_segmentation(self, video_id: int, direction: str = "fw"):
         """
-        Read and return semantic segmentation data for a video.
+        Read the semantic segmentation (FCN ResNet101) of a video.
 
         Parameters:
             video_id (int): Video identification number.
             direction (str): Video direction, default is "fw".
 
         Returns:
-            numpy.ndarray: The segmentation data from the HDF5 file.
+            numpy.ndarray: Class number per pixel, int64
+                ``(n_frames, 520, 924)``, with 60 or 61 frames.
         """
-        # temp : /research/FGB-CognitivePsychology-Knapen/shared/2024/visual/AOT/derivatives/stimuli/annotations/0001_fw.mp4/semantic_segmentation/FCN_ResNet101/0001_fw_FCN_ResNet101.hdf5
-        video_annotation_dir = self.get_video_annotation_dir(video_id, direction)
         filepath = (
-            video_annotation_dir
+            self.get_video_annotation_dir(video_id, direction)
             / "semantic_segmentation/FCN_ResNet101"
             / f"{video_id:04d}_{direction}_FCN_ResNet101.hdf5"
         )
-        _require(filepath, f"Semantic segmentation (video={video_id}, direction={direction!r})")
-        # read hdf5 file
+        require(filepath, f"Semantic segmentation (video={video_id}, direction={direction!r})")
         with h5py.File(filepath, "r") as f:
-            return f["data"][:]
+            return np.stack([f[f"frame_{i}"][:] for i in range(len(f))])
 
     def read_action_detection(self, video_id: int, direction: str = "fw"):
         """
-        Read and return action detection data for a video.
+        Read the detected actions (SlowFast R50) of a video.
 
         Parameters:
             video_id (int): Video identification number.
             direction (str): Video direction, default is "fw".
 
         Returns:
-            numpy.ndarray: The action detection data from the HDF5 file.
+            dict: ``{frame: {...}}`` for the frames with a detection, counted
+                from 0. Each holds, for ``n`` people, ``boxes`` ``(n, 4)`` (x1,
+                y1, x2, y2 in pixels of the 1920 x 1080 clip), ``ids`` ``(n,)``,
+                and the most likely action, ``max_classes`` (its name) and
+                ``max_probs``.
         """
-        # temp : /research/FGB-CognitivePsychology-Knapen/shared/2024/visual/AOT/derivatives/stimuli/annotations/0001_fw.mp4/action_detection/slowfast_r50_detection/0001_fw_slowfast_r50_detection.hdf5
-        video_annotation_dir = self.get_video_annotation_dir(video_id, direction)
-        filepath = (
-            video_annotation_dir
-            / "action_detection/slowfast_r50_detection"
-            / f"{video_id:04d}_{direction}_slowfast_r50_detection.hdf5"
-        )
-        _require(filepath, f"Action detection (video={video_id}, direction={direction!r})")
-        # read hdf5 file
-        with h5py.File(filepath, "r") as f:
-            return f["data"][:]
+        return self._read_detections(
+            "action_detection/slowfast_r50_detection", video_id, direction, "Action detection")
 
     def read_action_classification(self, video_id: int, direction: str = "fw"):
         """
@@ -926,7 +938,7 @@ class StimuliInfoAccess:
             / "action_classification/X3D"
             / f"{video_id:04d}_{direction}.mp4_X3D.csv"
         )
-        _require(filepath, f"Action classification (video={video_id}, direction={direction!r})")
+        require(filepath, f"Action classification (video={video_id}, direction={direction!r})")
         # read csv file
         with open(filepath, "r") as f:
             reader = csv.reader(f)
@@ -950,7 +962,7 @@ class StimuliInfoAccess:
             / "captioning/GIT"
             / f"{video_id:04d}_{direction}.mp4_GIT.csv"
         )
-        _require(filepath, f"Captions (video={video_id}, direction={direction!r})")
+        require(filepath, f"Captions (video={video_id}, direction={direction!r})")
         # read csv file
         with open(filepath, "r") as f:
             reader = csv.reader(f)
@@ -958,92 +970,72 @@ class StimuliInfoAccess:
 
     def read_depth_estimation(self, video_id: int, direction: str = "fw"):
         """
-        Read and return depth estimation data for a video.
+        Read the estimated depth (MiDaS) of a video.
 
         Parameters:
             video_id (int): Video identification number.
             direction (str): Video direction, default is "fw".
 
         Returns:
-            numpy.ndarray: Depth estimation data from the HDF5 file.
+            numpy.ndarray: The model's output per pixel, float32
+                ``(n_frames, 384, 672)``, with 60 or 61 frames.
         """
-        # temp : /research/FGB-CognitivePsychology-Knapen/shared/2024/visual/AOT/derivatives/stimuli/annotations/0011_fw.mp4/depth_estimation/MiDaS/0011_fw.mp4_MiDaS.hdf5
-        video_annotation_dir = self.get_video_annotation_dir(video_id, direction)
         filepath = (
-            video_annotation_dir
+            self.get_video_annotation_dir(video_id, direction)
             / "depth_estimation/MiDaS"
-            / f"{video_id:04d}_{direction}_MiDaS.hdf5"
+            / f"{video_id:04d}_{direction}.mp4_MiDaS.hdf5"
         )
-        _require(filepath, f"Depth estimation (video={video_id}, direction={direction!r})")
-        # read hdf5 file
+        require(filepath, f"Depth estimation (video={video_id}, direction={direction!r})")
         with h5py.File(filepath, "r") as f:
-            return f["data"][:]
+            return f["frames"][:, 0]
 
     def read_keypoint_detection(self, video_id: int, direction: str = "fw"):
         """
-        Read and return keypoint detection data for a video.
+        Read the detected body keypoints (Keypoint R-CNN ResNet50) of a video.
 
         Parameters:
             video_id (int): Video identification number.
             direction (str): Video direction, default is "fw".
 
         Returns:
-            numpy.ndarray: The keypoint detection data from the HDF5 file.
+            dict: ``{frame: {...}}`` as in :meth:`read_action_detection`. Each
+                holds, for ``n`` people, ``boxes`` ``(n, 4)``, ``ids``,
+                ``labels`` and ``scores`` ``(n,)``, ``keypoints`` ``(n, 17, 3)``
+                (x, y, visibility) and ``keypoints_scores`` ``(n, 17)``.
         """
-        # temp : /research/FGB-CognitivePsychology-Knapen/shared/2024/visual/AOT/derivatives/stimuli/annotations/0001_fw.mp4/keypoints/KeypointRCNN_ResNet50/0001_fw_KeypointRCNN_ResNet50.hdf5
-        video_annotation_dir = self.get_video_annotation_dir(video_id, direction)
-        filepath = (
-            video_annotation_dir
-            / "keypoints/KeypointRCNN_ResNet50"
-            / f"{video_id:04d}_{direction}_KeypointRCNN_ResNet50.hdf5"
-        )
-        _require(filepath, f"Keypoints (video={video_id}, direction={direction!r})")
-        # read hdf5 file
-        with h5py.File(filepath, "r") as f:
-            return f["data"][:]
+        return self._read_detections(
+            "keypoints/KeypointRCNN_ResNet50", video_id, direction, "Keypoints")
 
     def read_instance_segmentation(self, video_id: int, direction: str = "fw"):
         """
-        Read and return instance segmentation data for a video.
+        Read the instance segmentation (Mask R-CNN ResNet50) of a video.
 
         Parameters:
             video_id (int): Video identification number.
             direction (str): Video direction, default is "fw".
 
         Returns:
-            numpy.ndarray: The segmentation data from the HDF5 file.
+            dict: ``{frame: {...}}`` as in :meth:`read_action_detection`. Each
+                holds ``instance_map`` ``(1080, 1920)``, the instance number per
+                pixel with 0 for none, and ``instance_labels`` ``(n, 2)``, rows
+                of instance number and class number.
         """
-        # temp : /research/FGB-CognitivePsychology-Knapen/shared/2024/visual/AOT/derivatives/stimuli/annotations/0001_fw.mp4/instance_segmentation/MaskRCNN_ResNet50_FPN/0001_fw_MaskRCNN_ResNet50_FPN.hdf5
-        video_annotation_dir = self.get_video_annotation_dir(video_id, direction)
-        filepath = (
-            video_annotation_dir
-            / "instance_segmentation/MaskRCNN_ResNet50_FPN"
-            / f"{video_id:04d}_{direction}_MaskRCNN_ResNet50_FPN.hdf5"
-        )
-        _require(filepath, f"Instance segmentation (video={video_id}, direction={direction!r})")
-        # read hdf5 file
-        with h5py.File(filepath, "r") as f:
-            return f["data"][:]
+        return self._read_detections(
+            "instance_segmentation/MaskRCNN_ResNet50_FPN", video_id, direction,
+            "Instance segmentation")
 
     def read_object_detection(self, video_id: int, direction: str = "fw"):
         """
-        Read and return object detection data for a video.
+        Read the detected objects (Faster R-CNN ResNet50 v2) of a video.
 
         Parameters:
             video_id (int): Video identification number.
             direction (str): Video direction, default is "fw".
 
         Returns:
-            numpy.ndarray: The object detection data from the HDF5 file.
+            dict: ``{frame: {...}}`` as in :meth:`read_action_detection`. Each
+                holds, for ``n`` objects, ``boxes`` ``(n, 4)``, ``ids``,
+                ``labels`` (class number) and ``scores`` ``(n,)``.
         """
-        # temp : /research/FGB-CognitivePsychology-Knapen/shared/2024/visual/AOT/derivatives/stimuli/annotations/0001_fw.mp4/object_detection/fasterrcnn_resnet50_fpn_v2/0001_fw_fasterrcnn_resnet50_fpn_v2.hdf5
-        video_annotation_dir = self.get_video_annotation_dir(video_id, direction)
-        filepath = (
-            video_annotation_dir
-            / "object_detection/fasterrcnn_resnet50_fpn_v2"
-            / f"{video_id:04d}_{direction}_fasterrcnn_resnet50_fpn_v2.hdf5"
-        )
-        _require(filepath, f"Object detection (video={video_id}, direction={direction!r})")
-        # read hdf5 file
-        with h5py.File(filepath, "r") as f:
-            return f["data"][:]
+        return self._read_detections(
+            "object_detection/fasterrcnn_resnet50_fpn_v2", video_id, direction, "Object detection")

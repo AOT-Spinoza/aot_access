@@ -95,7 +95,9 @@ class MemoryScoreAccess:
         (``"j"`` or ``"k"``), ``response`` (``True`` for ``j``, "shown today")
         and ``rt``, the time from picture onset to the key press in seconds.
 
-        :meth:`read_memory_trials` adds whether the answer was correct.
+        What ``j`` and ``k`` mean is inferred from the answers, see the module
+        docstring. :meth:`read_memory_trials` adds whether the answer was
+        correct.
         """
         events = pd.DataFrame(self.read_memory_events_tsv(sub, ses))
         events["trial_nr"] = events["trial_nr"].astype(int)
@@ -127,7 +129,8 @@ class MemoryScoreAccess:
         The columns of :meth:`read_memory_responses` plus ``shown`` (the video
         was shown in this session's movie runs, in either direction) and
         ``correct`` (``response == shown``). So hits are the correct rows with
-        ``shown``, false alarms the incorrect rows without it.
+        ``shown``, false alarms the incorrect rows without it. This rests on the
+        meaning of the keys, which is inferred (see the module docstring).
         """
         table = self.read_memory_responses(sub, ses)
         videos = ExpDesignAccess(config=self.config).get_session_uniqe_video_indexes(sub, ses)

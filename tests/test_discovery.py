@@ -62,6 +62,15 @@ def test_subjects_empty_when_store_absent(tmp_path):
     assert discovery.subjects(config=Config(root_dir=tmp_path)) == []
 
 
+@pytest.mark.parametrize("store", ["per_session", "cifti", "surface/fsnative_res-1p25mm"])
+def test_subjects_and_sessions_of_a_copy_with_one_space(tmp_path, store):
+    for name in ("sub-007/ses-03", "sub-007/ses-12", "sub-007/ses-fLocDur"):
+        (tmp_path / "derivatives/glmsingle" / store / name).mkdir(parents=True)
+    cfg = Config(root_dir=tmp_path)
+    assert discovery.subjects(config=cfg) == [7]
+    assert discovery.sessions(7, config=cfg) == [3, 12, "fLocDur"]
+
+
 # ---------------------------------------------------------------------------
 # runs() on a synthetic dataset
 # ---------------------------------------------------------------------------

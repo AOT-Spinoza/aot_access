@@ -21,3 +21,9 @@ class DataNotFoundError(AOTAccessError, FileNotFoundError):
     The message should name the resolved path and the identifiers that produced
     it, so the caller can see exactly what was looked for.
     """
+
+
+def require(path, what):
+    """Raise :class:`DataNotFoundError` naming ``what`` and ``path`` if absent."""
+    if not path.exists():
+        raise DataNotFoundError(f"{what} not found: {path}")

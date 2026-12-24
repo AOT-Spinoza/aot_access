@@ -546,7 +546,14 @@ class GLMSingleAccess:
         glmtype: str = "TYPED_FITHRF_GLMDENOISE_RR",
         resolution: str = "2p0mm",
     ):
-        """Read condition-level localizer betas (z-scored) as an ndarray."""
+        """Read condition-level localizer betas as ``(X, Y, Z, trials)``.
+
+        Trials are on the last axis, unlike in :meth:`read_video_betas`. The
+        values are z-scored per voxel over all 660 trials of ``ses-fLocDur``,
+        so over both localizers: 0 is the session mean and not the baseline.
+        For raw betas (percent signal change) use
+        :meth:`LocalizerAccess.read_betas`.
+        """
         path = self.get_condition_betas_path(
             sub, task, condition, glmtype, resolution
         )

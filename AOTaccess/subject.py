@@ -24,6 +24,7 @@ Values mean the same in each: ``zscore=False`` is percent signal change,
 """
 
 import re
+import warnings
 
 import nibabel as nib
 import numpy as np
@@ -44,8 +45,8 @@ from AOTaccess.errors import DataNotFoundError
 from AOTaccess.eyetracking_access import EyetrackingAccess
 from AOTaccess.expdesign_access import ExpDesignAccess
 from AOTaccess.glmsingle_access import MODEL_ENTITY_MAP, GLMSingleAccess
-from AOTaccess.grayordinates import normalize_hemi
-from AOTaccess.naming import fmt_ses
+from AOTaccess.grayordinates import as_mask, normalize_hemi
+from AOTaccess.naming import fmt_run, fmt_ses
 from AOTaccess.preproced_access import PreprocedAccess
 from AOTaccess.roi_access import ROIAccess
 from AOTaccess.surface_beta_access import SurfaceBetaAccess
@@ -331,20 +332,37 @@ class AOTSubject:
         ``space="T1w"`` and ``res=self.resolution`` index the subject-native
         volume (same grid as the GLMsingle betas). ``cons=None`` takes the
         store's default for this atlas (see
-        :meth:`~AOTaccess.roi_access.ROIAccess.mask_path`).
+        :meth:`~AOTaccess.roi_access.ROIAccess.mask_path`). ``hemi`` (``"L"``
+        or ``"R"``) keeps one side; an ROI that exists on the other side only
+        is then left out.
+
+        The default brain mask is cortex. A warning says so when it cuts away
+        most of the ROI, as it does for subcortical ones; build the subject
+        with ``default_mask="ncsnr"`` to keep those.
         """
         res = res or self.resolution
         names = self._resolve_roi_query(query, atlas)
         out = None
         for name in names:
+            if hemi is not None:
+                on_disk = {h: self.roi.mask_path(self.sub, name, atlas, space, res, cons, h).exists()
+                           for h in "LR"}
+                if any(on_disk.values()) and not on_disk[normalize_hemi(hemi)]:
+                    continue
             m = self.roi.read_mask(
                 self.sub, name, atlas=atlas, space=space,
                 res=res, cons=cons, hemi=hemi,
             )
             out = m if out is None else (out | m)
         if out is None:
-            raise DataNotFoundError(f"No ROIs matched query {query!r}")
-        return out & self.get_brain_mask()
+            raise DataNotFoundError(f"No ROIs matched query {query!r} (atlas={atlas!r}, hemi={hemi!r})")
+        inside = out & self.get_brain_mask()
+        if 2 * inside.sum() < out.sum():
+            warnings.warn(
+                f"Only {inside.sum()} of the {out.sum()} voxels of ROI {query!r} lie inside the "
+                f"brain mask {self.default_mask!r}. For subcortical ROIs use "
+                f"AOTSubject(..., default_mask='ncsnr').", stacklevel=2)
+        return inside
 
     # ------------------------------------------------------------------
     # betas
@@ -379,8 +397,9 @@ class AOTSubject:
             atlas (str): The atlas ``roi`` belongs to.
             zscore (bool): See above.
 
-        Outside T1w no brain mask is applied: locations without data stay in
-        place as NaN, and zero is data.
+        Locations without data are NaN in every space, and zero is data. In
+        T1w this concerns up to about 1 % of the default mask, which is
+        anatomical. Outside T1w no brain mask is applied.
         """
         if nc_threshold is not None and space != "T1w":
             raise ValueError(f"nc_threshold needs space='T1w': there are no noise-ceiling maps in {space!r}")
@@ -589,24 +608,25 @@ class AOTSubject:
         from the phase onset plus the requested gaze columns; see
         :class:`AOTaccess.eyetracking_access.EyetrackingAccess.read_trial_gaze`.
 
-        Blank trials have no movie phase; asking for ``phase="movie"`` then
-        returns the fixation samples of that trial instead.
+        Blank trials have a movie phase too: 2.5 s in which no movie was drawn.
         """
         return self.eyetracking.read_trial_gaze(self.sub, ses, run, trial, phase=phase, **kwargs)
 
     def get_video_gaze(self, video, direction="fw", **kwargs):
-        """Gaze for every viewing of one (video, direction), in repetition order.
+        """Gaze for every recorded viewing of one (video, direction), as DataFrames.
 
-        A list of DataFrames whose order matches the two repetitions of
-        :meth:`get_video_betas`, so gaze and betas can be paired trial by trial.
+        Pair them with the betas by ``gaze.attrs["rep"]``, the row of
+        :meth:`get_video_betas`, and not by their place in the list: for 68
+        clips of sub-006 one of the two viewings has no gaze.
         """
         return self.eyetracking.read_video_gaze(self.sub, video, direction=direction, **kwargs)
 
     def get_video_gaze_array(self, video, direction="fw", *, sampling="frame", units="deg"):
-        """Gaze resampled to the video frame grid, shape ``(n_rep, 60, 2)``.
+        """Gaze resampled to the video frame grid, shape ``(2, 60, 2)``.
 
-        Each frame holds the median gaze position of its samples, on the same
-        60-frame axis as per-frame video features.
+        Row ``i`` belongs to row ``i`` of :meth:`get_video_betas`; a viewing
+        without gaze is NaN. Each frame holds the median gaze position of its
+        samples, on the same 60-frame axis as per-frame video features.
         """
         return self.eyetracking.read_video_gaze_array(
             self.sub, video, direction=direction, sampling=sampling, units=units)
@@ -635,30 +655,34 @@ class AOTSubject:
         movies as its betas file has trials, because the count would then
         point at the wrong trials without any sign of it.
 
-        Cached. The ``rep`` field is computed by counting (video, direction)
+        The table is built once and every call returns a copy, so you can sort
+        or edit it freely. The ``rep`` field is computed by counting (video, direction)
         appearances in chronological order across all (ses, run) — so the
         first chronological appearance gets ``rep=0`` and the second gets
         ``rep=1``, matching the two timepoints of the per-video NIfTI.
         """
         if self._trial_table is None:
             self._trial_table = self._build_trial_table()
-        return self._trial_table
+        return self._trial_table.copy()
 
     def trial_info(self, ses=None, run=None):
-        """A view of ``trial_table`` filtered by session and/or run."""
+        """The rows of ``trial_table`` for one session and/or run."""
         t = self.trial_table()
         if ses is not None:
-            t = t[t.ses == ses]
+            t = t[t.ses.map(fmt_ses) == fmt_ses(ses)]
         if run is not None:
-            t = t[t.run == run]
+            t = t[t.run.map(fmt_run) == fmt_run(run)]
         return t.reset_index(drop=True)
 
     def _build_trial_table(self):
+        # main-task table only — skip localizer sessions
+        sessions = [ses for ses in self.sessions() if isinstance(ses, int)]
+        if not sessions:
+            raise DataNotFoundError(
+                f"No main-task sessions of sub={self.sub} found under {self.config.path('glmsingle')}")
         counts = {}
         rows = []
-        for ses in self.sessions():
-            if not isinstance(ses, int):
-                continue  # main-task table only — skip localizer sessions
+        for ses in sessions:
             beta_index = 0
             runs = self.runs(ses)
             for run in runs:
@@ -802,6 +826,8 @@ class AOTSubject:
 
         ``flat_values`` must live over the same mask the data was selected
         with (the brain mask by default, or the resolved ``roi``/``mask``).
+        Voxels outside it are written as 0, unlike in :meth:`to_cifti` and
+        :meth:`to_gifti`, which write NaN there.
         """
         m = self._resolve_mask(roi, mask, atlas)
         return to_nifti(
@@ -829,27 +855,27 @@ class AOTSubject:
         same selection as :meth:`get_betas` with these keywords, made either
         for this hemisphere or for both; in the latter case only this
         hemisphere's part is used. The image covers the full mesh (fsnative,
-        or fsLR 59k with its medial wall), NaN where there is no value. End
-        the path in ``.func.gii``.
+        or fsLR 59k with its medial wall), NaN where there is no value; that is
+        everywhere when an ROI exists in the other hemisphere only. End the
+        path in ``.func.gii``.
         """
         if space not in ("fsnative", "fsLR"):
             raise ValueError(f"to_gifti needs space='fsnative' or 'fsLR', got {space!r}")
         hemi = normalize_hemi(hemi)
         values = np.atleast_2d(np.asarray(values, dtype=np.float32))
-        sides = (hemi, None)
-        if mask is not None:  # its length tells which of the two it was made for
-            n_one = self._select_locations(space, hemi, structure).sum()
-            sides = (hemi,) if len(mask) == n_one else (None,)
-        counts = {}
-        for side in sides:
-            where = self._select_locations(space, side, structure, roi, mask, atlas)
-            counts[side or "both"] = int(where.sum())
-            if values.shape[1] == where.sum():
-                break
-        else:
+        # The length of a mask tells whether it was made for this hemisphere or for both.
+        one_sided = (mask is not None
+                     and len(mask) == self._select_locations(space, hemi, structure).sum())
+        both = self._select_locations(
+            space, hemi if one_sided else None, structure, roi, mask, atlas)
+        if space == "fsLR" and not (both & self.grayordinates().select("cortex")).any():
+            raise ValueError(f"No cortex in this selection (structure={structure!r}, roi={roi!r})")
+        here = both & self._select_locations(space, hemi)
+        where = here if values.shape[1] == here.sum() else both
+        if values.shape[1] != where.sum():
             raise ValueError(
-                f"values {values.shape} do not fit this selection; locations per hemisphere "
-                f"choice: {counts}"
+                f"values {values.shape} do not fit this selection of {here.sum()} locations in "
+                f"hemisphere {hemi}, {both.sum()} in both"
             )
         full = np.full((len(values), len(where)), np.nan, dtype=np.float32)
         full[:, where] = values
@@ -928,7 +954,7 @@ class AOTSubject:
             else:
                 where &= self._fsnative_roi(names, atlas, n)
         if mask is not None:
-            mask = np.asarray(mask, dtype=bool)
+            mask = as_mask(mask)
             if mask.shape != (int(where.sum()),):
                 raise ValueError(
                     f"mask shape {mask.shape} does not match the {int(where.sum())} "
@@ -971,19 +997,26 @@ class AOTSubject:
         if roi is not None and mask is not None:
             raise ValueError("Pass either `roi` or `mask`, not both.")
         if roi is not None:
-            return self.get_roi_mask(roi, atlas=atlas)  # already intersected with bm
-        mask = np.asarray(mask, dtype=bool)
-        if mask.shape == bm.shape:
-            return mask & bm
-        if mask.ndim == 1 and mask.shape[0] == int(bm.sum()):
-            # flat mask over brain — expand back to a 3-D mask
-            expanded = np.zeros_like(bm)
-            expanded[bm] = mask
-            return expanded
-        raise ValueError(
-            f"mask shape {mask.shape} doesn't match the brain grid {bm.shape} "
-            f"or a flat-within-brain ({int(bm.sum())},)."
-        )
+            out = self.get_roi_mask(roi, atlas=atlas)  # already intersected with bm
+        else:
+            mask = as_mask(mask)
+            if mask.shape == bm.shape:
+                out = mask & bm
+            elif mask.shape == (int(bm.sum()),):
+                # flat mask over brain — expand back to a 3-D mask
+                out = np.zeros_like(bm)
+                out[bm] = mask
+            else:
+                raise ValueError(
+                    f"mask shape {mask.shape} doesn't match the brain grid {bm.shape} "
+                    f"or a flat-within-brain ({int(bm.sum())},)."
+                )
+        if not out.any():
+            raise ValueError(
+                f"Nothing selected inside the brain mask {self.default_mask!r} (roi={roi!r}). "
+                f"For subcortical ROIs use AOTSubject(..., default_mask='ncsnr')."
+            )
+        return out
 
 
 def _to_gifti_image(values, hemi, names=None):

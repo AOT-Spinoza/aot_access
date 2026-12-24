@@ -16,7 +16,6 @@ from AOTaccess.naming import fmt_sub, fmt_ses
 _VIDEO_DESC_RE = re.compile(r"_desc-(\d{4})(?:betas|betaszscore)")
 _RUN_RE = re.compile(r"_run-(\d+)_")
 _EVENTS_RE = re.compile(r"(.*_run-(\d+))_events\.tsv$")
-_SES_RE = re.compile(r"^ses-(.+)$")
 _SUB_RE = re.compile(r"^sub-(\d+)$")
 
 
@@ -24,18 +23,19 @@ def _cfg(config):
     return config if config is not None else Config()
 
 
+def _session_betas(cfg, pattern):
+    """Folders matching ``pattern`` in the per-session betas of any space."""
+    glmsingle = cfg.path("glmsingle")
+    return [
+        p for store in ("per_session", "cifti", "surface/fsnative_*")
+        for p in glmsingle.glob(f"{store}/{pattern}") if p.is_dir()
+    ]
+
+
 def subjects(config=None):
     """Subjects with main-task GLMsingle data, as a sorted list of ints."""
-    cfg = _cfg(config)
-    base = cfg.path("glmsingle") / "per_session"
-    if not base.exists():
-        return []
-    out = []
-    for p in base.iterdir():
-        m = _SUB_RE.match(p.name)
-        if m and p.is_dir():
-            out.append(int(m.group(1)))
-    return sorted(out)
+    matches = (_SUB_RE.match(p.name) for p in _session_betas(_cfg(config), "sub-*"))
+    return sorted({int(m.group(1)) for m in matches if m})
 
 
 def sessions(sub, config=None):
@@ -43,20 +43,10 @@ def sessions(sub, config=None):
 
     Returns a sorted list — integers for AOT-task sessions (``1`` … ``12``)
     and strings for non-integer session labels (e.g. ``"pRF"``) if present.
+    A session counts when it has betas in the volume, fsnative or CIFTI store.
     """
-    cfg = _cfg(config)
-    sub_dir = cfg.path("glmsingle") / "per_session" / f"sub-{fmt_sub(sub)}"
-    if not sub_dir.exists():
-        return []
-    out = []
-    for p in sub_dir.iterdir():
-        if not p.is_dir():
-            continue
-        m = _SES_RE.match(p.name)
-        if not m:
-            continue
-        token = m.group(1)
-        out.append(int(token) if token.isdigit() else token)
+    tokens = {p.name[len("ses-"):] for p in _session_betas(_cfg(config), f"sub-{fmt_sub(sub)}/ses-*")}
+    out = [int(token) if token.isdigit() else token for token in tokens]
     # ints sort before strings; partition then sort each
     ints = sorted(x for x in out if isinstance(x, int))
     strs = sorted(x for x in out if isinstance(x, str))

@@ -38,6 +38,14 @@ def normalize_hemi(hemi):
     return key
 
 
+def as_mask(mask):
+    """``mask`` as a boolean array. NaN is refused, because it would count as selected."""
+    mask = np.asarray(mask)
+    if mask.dtype.kind == "f" and np.isnan(mask).any():
+        raise ValueError("mask contains NaN; compare it with a threshold first (mask > 0)")
+    return mask.astype(bool)
+
+
 class Grayordinates:
     """The location axis of a CIFTI file (a ``BrainModelAxis`` made friendly)."""
 
@@ -170,7 +178,7 @@ class Grayordinates:
             raise ValueError(f"values must be 1-D or (maps, locations), got shape {values.shape}")
         values = np.atleast_2d(values).astype(np.float32)
         if mask is not None:
-            mask = np.asarray(mask, dtype=bool)
+            mask = as_mask(mask)
             if mask.shape != (len(self),) or values.shape[1] != int(mask.sum()):
                 raise ValueError(
                     f"values {values.shape} do not fit a mask of shape {mask.shape} "

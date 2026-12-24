@@ -283,24 +283,22 @@ class EyetrackingAccess:
 
     def read_video_gaze_array(self, sub, video, direction="fw", *, sampling="frame",
                               frames=60, units="deg"):
-        """Gaze resampled to the video frame grid: ``(n_rep, frames, 2)``.
+        """Gaze resampled to the video frame grid: ``(2, frames, 2)``.
 
-        ``n_rep`` is the length of :meth:`read_video_gaze`, normally 2.
+        Row ``i`` is the showing with ``rep`` ``i``; one without eye tracking is
+        NaN (see :meth:`read_video_gaze`).
 
         Each frame is summarised by the median gaze position of its samples, which
         puts gaze on the same axis as per-frame video features.
         """
-        x_name, y_name = UNITS[units]
-        stack = []
+        out = np.full((2, frames, 2), np.nan)
         for frame in self.read_video_gaze(sub, video, direction,
                                           columns=("t", "frame", "x", "y"), units=units):
-            values = np.full((frames, 2), np.nan)
             for index in range(frames):
                 block = frame[frame["frame"] == index]
                 if len(block):
-                    values[index] = (block["x"].median(), block["y"].median())
-            stack.append(values)
-        return np.stack(stack) if stack else np.empty((0, frames, 2))
+                    out[frame.attrs["rep"], index] = (block["x"].median(), block["y"].median())
+        return out
 
 
 def _phase_duration(row, phase):

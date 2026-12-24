@@ -3,14 +3,8 @@ import nibabel as nib
 import json
 
 from AOTaccess.config import Config
-from AOTaccess.errors import DataNotFoundError
+from AOTaccess.errors import DataNotFoundError, require
 from AOTaccess.naming import fmt_sub, fmt_ses, fmt_run
-
-
-def _require(path, what):
-    """Raise :class:`DataNotFoundError` naming ``what`` and ``path`` if absent."""
-    if not path.exists():
-        raise DataNotFoundError(f"{what} not found: {path}")
 
 
 class BidsAccess:
@@ -41,7 +35,7 @@ class BidsAccess:
             f"sub-{fmt_sub(sub)}_ses-{fmt_ses(ses)}"
             f"_task-AOT_run-{fmt_run(run)}_events.tsv"
         )
-        _require(filepath, f"events.tsv (sub={sub}, ses={ses}, run={run})")
+        require(filepath, f"events.tsv (sub={sub}, ses={ses}, run={run})")
         with open(filepath, "r") as f:
             return list(csv.DictReader(f, delimiter="\t"))
 
@@ -65,7 +59,7 @@ class BidsAccess:
             f"sub-{fmt_sub(sub)}_ses-{fmt_ses(ses)}_task-AOT_rec-{rec}"
             f"_run-{fmt_run(run)}_part-{part}_bold.nii.gz"
         )
-        _require(bold_file, f"Raw BOLD (sub={sub}, ses={ses}, run={run}, rec={rec}, part={part})")
+        require(bold_file, f"Raw BOLD (sub={sub}, ses={ses}, run={run}, rec={rec}, part={part})")
         return nib.load(bold_file)
 
     def read_sbref(self, sub, ses, part: str = "mag", dir: str = None):
@@ -88,7 +82,12 @@ class BidsAccess:
         sbref_file = self.get_func_dir(sub, ses) / (
             f"sub-{fmt_sub(sub)}_ses-{fmt_ses(ses)}{direction}_part-{part}_sbref.nii.gz"
         )
-        _require(sbref_file, f"SBref (sub={sub}, ses={ses}, part={part}, dir={dir})")
+        if dir is None and not sbref_file.exists() and any(sbref_file.parent.glob("*_dir-*_sbref.nii.gz")):
+            raise DataNotFoundError(
+                f"SBref not found: {sbref_file}\n"
+                f"This session has one image per direction: pass dir='AP' or dir='PA'."
+            )
+        require(sbref_file, f"SBref (sub={sub}, ses={ses}, part={part}, dir={dir})")
         return nib.load(sbref_file)
 
     def get_anat_dir(self, sub, ses):
@@ -98,7 +97,7 @@ class BidsAccess:
         t2_file = self.get_anat_dir(sub, ses) / (
             f"sub-{fmt_sub(sub)}_ses-{fmt_ses(ses)}_acq-GRE_inplaneT2.nii.gz"
         )
-        _require(t2_file, f"In-plane T2 (sub={sub}, ses={ses})")
+        require(t2_file, f"In-plane T2 (sub={sub}, ses={ses})")
         return nib.load(t2_file)
 
     def get_beh_dir(self, sub, ses):
@@ -114,7 +113,7 @@ class BidsAccess:
             f"sub-{fmt_sub(sub)}_ses-{fmt_ses(ses)}"
             f"_task-memory_run-{fmt_run(run)}_events.tsv"
         )
-        _require(events_file, f"Memory-task events.tsv (sub={sub}, ses={ses}, run={run})")
+        require(events_file, f"Memory-task events.tsv (sub={sub}, ses={ses}, run={run})")
         with open(events_file, "r") as f:
             return list(csv.DictReader(f, delimiter="\t"))
 
@@ -126,7 +125,7 @@ class BidsAccess:
             f"sub-{fmt_sub(sub)}_ses-{fmt_ses(ses)}_acq-{acq}"
             f"_dir-{dir}_run-{fmt_run(run)}_epi.nii.gz"
         )
-        _require(fmap_file, f"Field map (sub={sub}, ses={ses}, acq={acq}, dir={dir}, run={run})")
+        require(fmap_file, f"Field map (sub={sub}, ses={ses}, acq={acq}, dir={dir}, run={run})")
         return nib.load(fmap_file)
 
     def read_global_json(self, filename: str):
@@ -134,7 +133,7 @@ class BidsAccess:
         Reads a JSON file from the top-level BIDS directory.
         """
         file_path = self.bids_dir / filename
-        _require(file_path, f"BIDS file {filename!r}")
+        require(file_path, f"BIDS file {filename!r}")
         with open(file_path, "r") as f:
             return json.load(f)
 
@@ -145,7 +144,7 @@ class BidsAccess:
         file_path = self.bids_dir / f"acq-{acq}_echo-{echo}_T2starw.json"
         if not file_path.exists():
             file_path = self.bids_dir / f"acq-{acq}_inv-{echo}_UNIT1.json"
-        _require(file_path, f"Acquisition JSON (acq={acq}, echo or inversion {echo})")
+        require(file_path, f"Acquisition JSON (acq={acq}, echo or inversion {echo})")
         with open(file_path, "r") as f:
             return json.load(f)
 
@@ -157,7 +156,7 @@ class BidsAccess:
             f"sub-{fmt_sub(sub)}_ses-{fmt_ses(ses)}"
             f"_task-memory_run-{fmt_run(run)}_output.csv"
         )
-        _require(csv_path, f"Memory-task output CSV (sub={sub}, ses={ses}, run={run})")
+        require(csv_path, f"Memory-task output CSV (sub={sub}, ses={ses}, run={run})")
         with open(csv_path, "r") as f:
             return list(csv.DictReader(f))
 
@@ -171,7 +170,7 @@ class BidsAccess:
             f"sub-{fmt_sub(sub)}_ses-{fmt_ses(ses)}_acq-{acq}"
             f"_run-{fmt_run(run)}_part-{part}_phasediff.nii.gz"
         )
-        _require(
+        require(
             phasediff_file, f"Phasediff (sub={sub}, ses={ses}, run={run}, acq={acq}, part={part})"
         )
         return nib.load(phasediff_file)

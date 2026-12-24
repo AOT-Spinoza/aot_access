@@ -99,6 +99,10 @@ class AOTGroup:
         counts are the same per session across subjects. Location counts
         differ in T1w and fsnative; with ``space="fsLR"`` every column is the
         same place in every subject, so the arrays can be stacked.
+
+        **Rows are not aligned**: each subject saw the videos in another order
+        and in other sessions. To compare subjects trial by trial, use
+        :meth:`get_video_betas` or the ``beta_index`` of each ``trial_table``.
         """
         return {
             sub: s.get_betas(ses, roi=roi, mask=mask,
@@ -112,7 +116,8 @@ class AOTGroup:
         """``{sub: betas}`` per-video betas across the cohort.
 
         Shape per subject: ``(2, n_locations)`` or ``(n_locations,)`` if
-        ``average_repeats=True``. ``**kwargs`` as in :meth:`get_betas`.
+        ``average_repeats=True``, which is the default here but not in
+        :meth:`AOTSubject.get_video_betas`. ``**kwargs`` as in :meth:`get_betas`.
         """
         return {
             sub: s.get_video_betas(

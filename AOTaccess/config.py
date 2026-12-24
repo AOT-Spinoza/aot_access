@@ -45,7 +45,7 @@ _RELATIVE_LAYOUT = {
     "eyetracking": "derivatives/eyetracking",
 }
 
-# Anatomy roots tried in order after the one in settings.yml — dual-cluster
+# Anatomy roots tried in order when settings.yml names none — dual-cluster
 # (VU /research, Snellius /projects).
 _ANATOMY_ROOTS = (
     "/research/FGB-CognitivePsychology-Knapen/shared/2024/visual/AOT/derivatives/anat-3T",
@@ -106,17 +106,12 @@ class Config:
 
         In ``root_dir`` mode this sits under the dataset root like every
         other store, so a relocated copy (a download of the published
-        dataset, say) resolves without touching the cluster. Otherwise it
-        is the first existing one of the settings' ``anatomy`` path and the
-        roots on the known clusters, falling back to the first candidate so
-        the caller gets a meaningful path in the eventual not-found error.
+        dataset, say) resolves without touching the cluster. Otherwise it is
+        the settings' ``anatomy`` path, whether or not that exists. Only a
+        settings file without one gets the first existing root on the known
+        clusters.
         """
-        if self.root_dir is not None:
+        if self.root_dir is not None or "anatomy" in self.settings.get("paths", {}):
             return self.path("anatomy")
         candidates = [Path(root) for root in _ANATOMY_ROOTS]
-        if "anatomy" in self.settings.get("paths", {}):
-            candidates.insert(0, self.path("anatomy"))
-        for candidate in candidates:
-            if candidate.exists():
-                return candidate
-        return candidates[0]
+        return next((root for root in candidates if root.exists()), candidates[0])

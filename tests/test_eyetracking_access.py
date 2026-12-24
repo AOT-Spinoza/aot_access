@@ -135,9 +135,15 @@ def test_video_gaze_returns_one_frame_per_repetition(derivative):
     eye = EyetrackingAccess(root_dir=derivative)
     both = eye.read_video_gaze(3, 649, "fw", columns=("t", "x", "y"))
     assert len(both) == 1 and len(both[0]) == 2500
-    array = eye.read_video_gaze_array(3, 649, "fw")
-    assert array.shape == (1, 60, 2)
-    assert np.isfinite(array).any()
+
+
+@pytest.mark.parametrize("video, rep", [(649, 0), (671, 1)])
+def test_rows_of_the_gaze_array_are_repetitions(derivative, video, rep):
+    """Each of these clips has gaze for one showing; the other row must be empty."""
+    array = EyetrackingAccess(root_dir=derivative).read_video_gaze_array(3, video, "fw")
+    assert array.shape == (2, 60, 2)
+    assert np.isfinite(array[rep]).all()
+    assert np.isnan(array[1 - rep]).all()
 
 
 def test_each_viewing_says_which_repetition_it_is(derivative):

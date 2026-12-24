@@ -183,9 +183,11 @@ class PrfAccess:
         return self.read_param(sub, "neur_bsl", model, *args, **kwargs)
 
     def read_srf_amplitude(self, sub, model="norm", *args, **kwargs):
+        """Surround amplitude ratio, by default of the ``norm`` model."""
         return self.read_param(sub, "srf_amplitude", model, *args, **kwargs)
 
     def read_srf_size(self, sub, model="norm", *args, **kwargs):
+        """Surround size ratio, by default of the ``norm`` model."""
         return self.read_param(sub, "srf_size", model, *args, **kwargs)
 
     # Compatibility aliases for notebooks written before the braincoder HRF

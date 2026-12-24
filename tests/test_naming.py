@@ -1,5 +1,8 @@
 """Unit tests for the BIDS identifier formatting helpers."""
 
+import numpy as np
+import pytest
+
 from AOTaccess.naming import fmt_sub, fmt_ses, fmt_run, fmt_video
 
 
@@ -29,6 +32,17 @@ def test_fmt_run():
     assert fmt_run(1) == "01"
     assert fmt_run("all") == "all"
     assert fmt_run("run-02") == "02"
+
+
+@pytest.mark.parametrize("number", [np.int64(8), np.int32(8), np.float64(8), 8.0])
+def test_numbers_from_a_table_are_padded_like_integers(number):
+    assert (fmt_sub(number), fmt_ses(number), fmt_run(number), fmt_video(number)) == (
+        "008", "08", "08", "0008")
+
+
+def test_other_numbers_are_not_rounded():
+    assert fmt_video(8.5) == "8.5"
+    assert fmt_ses(float("nan")) == "nan"
 
 
 def test_fmt_video():

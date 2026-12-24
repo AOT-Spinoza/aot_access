@@ -113,6 +113,61 @@ def test_missing_annotation_names_the_path(tmp_path, reader):
         getattr(stim, reader)(12, "rv")
 
 
+def test_detections_leave_out_frames_and_clips_without_any(tmp_path):
+    """The three ways in which the files say that nothing was detected."""
+    clip = tmp_path / "derivatives/stimuli/annotations/0012_rv.mp4"
+    action = clip / "action_detection/slowfast_r50_detection"
+    keypoints = clip / "keypoints/KeypointRCNN_ResNet50"
+    for folder in (action, keypoints):
+        folder.mkdir(parents=True)
+    with h5py.File(action / "0012_rv_slowfast_r50_detection.hdf5", "w") as f:
+        for frame in (10, 2):
+            f[f"{frame}/boxes"] = np.full((1, 4), frame)
+            f[f"{frame}/max_classes"] = np.array(["sit"], dtype=object)
+        f["0/empty"] = np.empty(0)
+        f["1/boxes"] = np.empty(0)
+    (keypoints / "0012_rv_KeypointRCNN_ResNet50.txt").write_text("No keypoints detected in video")
+
+    stim = StimuliInfoAccess(root_dir=tmp_path)
+    frames = stim.read_action_detection(12, "rv")
+    assert list(frames) == [2, 10]
+    assert frames[10]["boxes"].tolist() == [[10] * 4]
+    assert frames[10]["max_classes"].tolist() == ["sit"]
+    assert stim.read_keypoint_detection(12, "rv") == {}
+    with pytest.raises(DataNotFoundError, match="0012_rv_fasterrcnn"):
+        stim.read_object_detection(12, "rv")
+
+
+@pytest.mark.cluster
+@pytest.mark.parametrize("video, direction, n_frames", [(1, "fw", 60), (259, "fw", 61)])
+def test_real_annotation_arrays(stim, video, direction, n_frames):
+    classes = stim.read_semantic_segmentation(video, direction)
+    assert classes.shape == (n_frames, 520, 924)
+    assert classes.min() == 0 and 0 < classes.max() <= 20
+    depth = stim.read_depth_estimation(video, direction)
+    assert depth.shape == (n_frames, 384, 672) and depth.std() > 1
+
+
+@pytest.mark.cluster
+def test_real_detections(stim):
+    """Clip 0259_fw shows people; the models agree on where, clip 1516_rv shows none."""
+    actions = stim.read_action_detection(259, "fw")
+    keypoints = stim.read_keypoint_detection(259, "fw")
+    objects = stim.read_object_detection(259, "fw")
+    instances = stim.read_instance_segmentation(259, "fw")
+    assert len(actions) == 60 and len(keypoints) == len(objects) == len(instances) == 59
+    n = len(keypoints[30]["ids"])
+    assert keypoints[30]["keypoints"].shape == (n, 17, 3)
+    assert "sit" in actions[30]["max_classes"]
+    assert (objects[30]["boxes"].max(axis=0) <= [1920, 1080, 1920, 1080]).all()
+    numbers = set(instances[30]["instance_labels"][:, 0]) | {0}
+    assert set(np.unique(instances[30]["instance_map"])) <= numbers
+    x1, y1, x2, y2 = actions[30]["boxes"].astype(int)[0]
+    assert (instances[30]["instance_map"][y1:y2, x1:x2] > 0).mean() > 0.3
+    for reader in ("action_detection", "keypoint_detection", "object_detection", "instance_segmentation"):
+        assert getattr(stim, f"read_{reader}")(1516, "rv") == {}
+
+
 @pytest.mark.cluster
 def test_available_annotations(stim):
     kinds = stim.available_annotations(1, "fw")

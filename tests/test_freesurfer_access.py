@@ -38,6 +38,7 @@ def test_subject_path_and_variants(synthetic_freesurfer):
     root = synthetic_freesurfer / "derivatives" / "freesurfer_AOT"
     assert fs.subject_path(4) == root / "sub-004"
     assert fs.subject_path("4") == root / "sub-004"
+    assert fs.subject_path(np.int64(4)) == root / "sub-004"
     assert fs.subject_path("sub-004") == root / "sub-004"
     assert fs.subject_path(4, variant="old_problematic") == root / "sub-004_old_problematic"
     assert fs.subject_path("sub-004_old_problematic") == root / "sub-004_old_problematic"
