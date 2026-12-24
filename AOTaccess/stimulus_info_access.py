@@ -14,6 +14,12 @@ from AOTaccess.errors import DataNotFoundError
 # so the rest of the API stays importable without that heavy dependency.
 
 
+def _require(path, what):
+    """Raise :class:`DataNotFoundError` naming ``what`` and ``path`` if absent."""
+    if not path.exists():
+        raise DataNotFoundError(f"{what} not found: {path}")
+
+
 class StimuliInfoAccess:
     def __init__(self, root_dir=None, config=None):
         """Initialize the StimuliInfoAccess instance.
@@ -291,6 +297,7 @@ class StimuliInfoAccess:
             / "qwen_description"
             / f"{video_id:04d}_{direction}.txt"
         )
+        _require(filepath, f"Qwen description (video={video_id}, direction={direction!r})")
         with open(filepath, "r") as f:
             return f.read()
          
@@ -311,6 +318,7 @@ class StimuliInfoAccess:
             / "qwen_embedding"
             / f"{video_id:04d}_{direction}_embedding.json"
         )
+        _require(filepath, f"Qwen embedding (video={video_id}, direction={direction!r})")
         with open(filepath, "r") as f:
             data = json.load(f)
         embedding = data["data"][0]["embedding"]
@@ -334,6 +342,7 @@ class StimuliInfoAccess:
             / "sbert_embeddings"
             / f"{video_id:04d}_{direction}.npy"
         )
+        _require(filepath, f"SBERT embedding (video={video_id}, direction={direction!r})")
         return np.load(filepath)
 
     def _temp_read_sbert_embeddings_PCA(self, video_id: int, direction: str = "fw"):
@@ -871,6 +880,7 @@ class StimuliInfoAccess:
             / "semantic_segmentation/FCN_ResNet101"
             / f"{video_id:04d}_{direction}_FCN_ResNet101.hdf5"
         )
+        _require(filepath, f"Semantic segmentation (video={video_id}, direction={direction!r})")
         # read hdf5 file
         with h5py.File(filepath, "r") as f:
             return f["data"][:]
@@ -893,6 +903,7 @@ class StimuliInfoAccess:
             / "action_detection/slowfast_r50_detection"
             / f"{video_id:04d}_{direction}_slowfast_r50_detection.hdf5"
         )
+        _require(filepath, f"Action detection (video={video_id}, direction={direction!r})")
         # read hdf5 file
         with h5py.File(filepath, "r") as f:
             return f["data"][:]
@@ -915,6 +926,7 @@ class StimuliInfoAccess:
             / "action_classification/X3D"
             / f"{video_id:04d}_{direction}.mp4_X3D.csv"
         )
+        _require(filepath, f"Action classification (video={video_id}, direction={direction!r})")
         # read csv file
         with open(filepath, "r") as f:
             reader = csv.reader(f)
@@ -938,6 +950,7 @@ class StimuliInfoAccess:
             / "captioning/GIT"
             / f"{video_id:04d}_{direction}.mp4_GIT.csv"
         )
+        _require(filepath, f"Captions (video={video_id}, direction={direction!r})")
         # read csv file
         with open(filepath, "r") as f:
             reader = csv.reader(f)
@@ -961,6 +974,7 @@ class StimuliInfoAccess:
             / "depth_estimation/MiDaS"
             / f"{video_id:04d}_{direction}_MiDaS.hdf5"
         )
+        _require(filepath, f"Depth estimation (video={video_id}, direction={direction!r})")
         # read hdf5 file
         with h5py.File(filepath, "r") as f:
             return f["data"][:]
@@ -983,6 +997,7 @@ class StimuliInfoAccess:
             / "keypoints/KeypointRCNN_ResNet50"
             / f"{video_id:04d}_{direction}_KeypointRCNN_ResNet50.hdf5"
         )
+        _require(filepath, f"Keypoints (video={video_id}, direction={direction!r})")
         # read hdf5 file
         with h5py.File(filepath, "r") as f:
             return f["data"][:]
@@ -1005,6 +1020,7 @@ class StimuliInfoAccess:
             / "instance_segmentation/MaskRCNN_ResNet50_FPN"
             / f"{video_id:04d}_{direction}_MaskRCNN_ResNet50_FPN.hdf5"
         )
+        _require(filepath, f"Instance segmentation (video={video_id}, direction={direction!r})")
         # read hdf5 file
         with h5py.File(filepath, "r") as f:
             return f["data"][:]
@@ -1027,6 +1043,7 @@ class StimuliInfoAccess:
             / "object_detection/fasterrcnn_resnet50_fpn_v2"
             / f"{video_id:04d}_{direction}_fasterrcnn_resnet50_fpn_v2.hdf5"
         )
+        _require(filepath, f"Object detection (video={video_id}, direction={direction!r})")
         # read hdf5 file
         with h5py.File(filepath, "r") as f:
             return f["data"][:]

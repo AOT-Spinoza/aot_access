@@ -11,6 +11,20 @@ per-video gaze, which is the usual way to use the data:
     gaze = eye.read_trial_gaze(sub=3, ses=4, run=3, trial=2)      # one trial
     both = eye.read_video_gaze(sub=3, video=649, direction="fw")  # both viewings
 
+Trials are addressed by ``trial_nr``, the number in the raw ``events.tsv``, which
+runs from 2 to 85 within a run. ``AOTSubject.trial_table()`` has it as a column
+of the same name. The column ``trial``, in that table and in ``trials.tsv``, is a
+different thing: the position of the movie within the run, 0 to 83, so
+``trial = trial_nr - 2``. Passing it by mistake returns the gaze of another trial
+without an error:
+
+    for row in subject.trial_info(ses=4, run=3).itertuples():
+        gaze = eye.read_trial_gaze(3, 4, 3, trial=row.trial_nr)   # not row.trial
+
+959 of the 960 main runs are covered. The recording of sub-006 ses-09 run-02
+exists, but its clock did not match the experiment's and it was left out. 938
+runs pass quality control (``included`` in :meth:`EyetrackingAccess.read_qc`).
+
 Time bases: ``t_exp`` is the experiment clock (the base of ``events.tsv``
 ``onset``), ``t_el`` the EyeLink clock and ``t_scan`` seconds from the first
 logged scanner pulse. Returned frames add a ``t`` column measured from the
@@ -21,7 +35,9 @@ centre of the displayed movie rectangle at display pixel (960, 702), with the
 linear display-pixel convention (0.010599 deg/px, y up); ``px`` is EyeLink screen
 pixels (y down); ``video`` is 0-1 inside the clip rectangle (origin top-left).
 The clip spans +-5.698 x +-4.007 deg, so a gaze in the corners of the video sits
-near those limits.
+near those limits. (The column descriptions in the derivative's ``manifest.yaml``
+still say "from the screen centre", which was true of an earlier version. The
+stored numbers are relative to the fixation mark, as its README says.)
 """
 from __future__ import annotations
 
@@ -30,6 +46,7 @@ import numpy as np
 
 from AOTaccess.config import Config
 from AOTaccess.errors import DataNotFoundError
+from AOTaccess.naming import fmt_sub
 
 #: Columns in the HDF5 ``samples`` group.
 SAMPLE_COLUMNS = (
@@ -43,6 +60,11 @@ PHASES = {"fix_pre": 0, "movie": 1, "fix_post": 2}
 UNITS = {"deg": ("x_deg", "y_deg"), "px": ("x_px", "y_px"), "video": ("u_video", "v_video")}
 #: Columns returned by :meth:`read_trial_gaze` unless ``columns`` is given.
 DEFAULT_COLUMNS = ("t", "x", "y", "pupil_interp", "valid", "blink", "saccade", "frame")
+
+
+def _number(sub):
+    """``3`` or ``"sub-003"`` as the integer used in the index tables."""
+    return int(fmt_sub(sub))
 
 
 class EyetrackingAccess:
@@ -77,8 +99,12 @@ class EyetrackingAccess:
     def read_trial_index(self):
         """Dataset-wide trial index (``trials.tsv``), cached.
 
-        One row per trial of every run, with the onsets of all three phases on all
-        three time bases plus the per-trial gaze summary.
+        One row per trial of every run, blanks included, with the onsets of all
+        three phases on all three time bases plus the per-trial gaze summary over
+        the movie phase. ``trial_nr`` and ``trial`` differ by two (see the module
+        docstring). ``n_blinks`` is the number of samples inside a blink, so
+        milliseconds, not a number of blinks; count those with
+        :meth:`read_run_events`.
         """
         if self._trials is None:
             path = self._require(self.root / "trials.tsv")
@@ -86,7 +112,11 @@ class EyetrackingAccess:
         return self._trials
 
     def read_qc(self):
-        """Per-run quality table (``qc_runs.tsv``), cached."""
+        """Per-run quality table (``qc_runs.tsv``), cached. Empty if the file is absent.
+
+        ``included`` marks the runs to use: at least half of the samples are
+        valid after the published filters (``valid_frac_filtered``).
+        """
         if self._qc is None:
             path = self.root / "qc_runs.tsv"
             self._qc = pd.read_csv(path, sep="\t") if path.exists() else pd.DataFrame()
@@ -95,18 +125,18 @@ class EyetrackingAccess:
     def sessions(self, sub):
         """Sessions with eye-tracking data for one subject."""
         index = self.read_trial_index()
-        return sorted(int(s) for s in index.loc[index["sub"] == int(sub), "ses"].unique())
+        return sorted(int(s) for s in index.loc[index["sub"] == _number(sub), "ses"].unique())
 
     def runs(self, sub, ses):
         """Runs with eye-tracking data for one session."""
         index = self.read_trial_index()
-        rows = index[(index["sub"] == int(sub)) & (index["ses"] == int(ses))]
+        rows = index[(index["sub"] == _number(sub)) & (index["ses"] == int(ses))]
         return sorted(int(r) for r in rows["run"].unique())
 
     def trials(self, sub, ses, run):
-        """The trial table of one run (columns: see ``schema.TRIAL_COLUMNS``)."""
+        """The rows of :meth:`read_trial_index` that belong to one run."""
         index = self.read_trial_index()
-        rows = index[(index["sub"] == int(sub)) & (index["ses"] == int(ses))
+        rows = index[(index["sub"] == _number(sub)) & (index["ses"] == int(ses))
                      & (index["run"] == int(run))]
         if rows.empty:
             raise DataNotFoundError(f"No eye-tracking trials for sub={sub} ses={ses} run={run}")
@@ -116,8 +146,8 @@ class EyetrackingAccess:
     # per-run files
     # ------------------------------------------------------------------
     def _path(self, kind, sub, ses, run, task="AOT"):
-        stem = f"sub-{int(sub):03d}_ses-{int(ses):02d}_task-{task}_run-{int(run):02d}"
-        folder = self.root / f"sub-{int(sub):03d}" / f"ses-{int(ses):02d}"
+        stem = f"sub-{_number(sub):03d}_ses-{int(ses):02d}_task-{task}_run-{int(run):02d}"
+        folder = self.root / f"sub-{_number(sub):03d}" / f"ses-{int(ses):02d}"
         names = {"samples": f"{stem}_desc-samples_eyetrack.h5",
                  "events": f"{stem}_desc-events_eyetrack.tsv",
                  "qc": f"{stem}_desc-qc_eyetrack.json"}
@@ -128,6 +158,9 @@ class EyetrackingAccess:
 
         Parameters:
             columns (iterable): subset of :data:`SAMPLE_COLUMNS`; default all.
+
+        The 14 s before the first movie have ``trial_nr`` 1 and also ``phase`` 1.
+        To get movies only, select ``trial_nr`` 2 and up as well as ``phase`` 1.
         """
         import h5py
 
@@ -166,14 +199,19 @@ class EyetrackingAccess:
         """Gaze samples of one trial, relative to the requested phase onset.
 
         Parameters:
-            trial (int): ``trial_nr`` as in ``events.tsv`` (also in the trial index).
+            trial (int): ``trial_nr`` as in ``events.tsv``, 2 to 85; the column
+                of that name in ``AOTSubject.trial_table()`` and in the trial
+                index. Not their ``trial`` column, which counts from 0.
             phase (str): ``"movie"`` (default), ``"fix_pre"`` or ``"fix_post"``.
             pad (tuple): extra seconds to include before and after the phase.
             units (str): ``"deg"`` (default), ``"px"`` or ``"video"``.
             columns (iterable): returned columns; default
                 ``("t", "x", "y", "pupil_interp", "valid", "blink", "saccade", "frame")``.
             apply_filters (bool): also apply the published gaze filters
-                (blink padding and 1000 deg/s velocity) to ``valid``.
+                (100 ms blink padding and 1000 deg/s velocity) to ``valid``. The
+                same samples are dropped whatever ``units`` is.
+
+        Blank trials have a movie phase too: 2.5 s in which no movie was drawn.
         """
         if phase not in PHASES:
             raise ValueError(f"phase must be one of {sorted(PHASES)}")
@@ -188,9 +226,13 @@ class EyetrackingAccess:
         row = match.iloc[0]
         onset = float(row.get(f"onset_{phase}_el", float("nan")))
         x_name, y_name = UNITS[units]
-        samples = self.read_samples(sub, ses, run, ("t_el", "trial_nr", "phase", "pupil_interp",
-                                                    "valid", "blink", "saccade", "frame",
-                                                    x_name, y_name), task=task)
+        names = ["t_el", "trial_nr", "phase", "pupil_interp", "valid", "blink", "saccade",
+                 "frame", x_name, y_name]
+        if apply_filters and units != "deg":
+            names += UNITS["deg"]
+        samples = self.read_samples(sub, ses, run, names, task=task)
+        if apply_filters:
+            samples["valid"] = _filtered_valid(samples)
         # Take every sample of the trial, then window around the requested phase
         # onset: without padding this selects the phase itself, with padding it
         # also reaches into the neighbouring fixation period.
@@ -199,7 +241,7 @@ class EyetrackingAccess:
             raise DataNotFoundError(
                 f"No eye-tracking samples for trial {trial} in sub={sub} ses={ses} run={run}")
         if not np.isfinite(onset):
-            # Blank trials have no movie phase; anchor on the trial start instead.
+            # The onset of this phase was not logged; anchor on the trial start instead.
             onset = float(row["onset_fix_pre_el"])
             window = np.ones(int(inside.sum()), dtype=bool)
         else:
@@ -211,8 +253,6 @@ class EyetrackingAccess:
         subset = samples.loc[inside][window].copy()
         subset.insert(0, "t", t[window])
         subset = subset.rename(columns={x_name: "x", y_name: "y"})
-        if apply_filters:
-            subset["valid"] = _filtered_valid(subset)
         columns = tuple(columns) if columns is not None else DEFAULT_COLUMNS
         keep = [c for c in columns if c in subset.columns]
         return subset[keep].reset_index(drop=True)
@@ -220,24 +260,32 @@ class EyetrackingAccess:
     def read_video_gaze(self, sub, video, direction="fw", **kwargs):
         """Gaze for every viewing of one (video, direction) by one subject.
 
-        Returns a list of DataFrames (one per repetition, matching the order of the
-        per-video betas: ``rep`` 0 and 1), because a clip is shown twice.
+        A clip is shown twice, so this returns a list of two DataFrames, in the
+        order of the per-video betas (``rep`` 0 and 1). The exception is the 70
+        clips of the sub-006 run without eye tracking: 68 have one DataFrame,
+        which can be ``rep`` 1, and 2 have none and raise DataNotFoundError.
+        Each DataFrame says which showing it is in ``.attrs``: ``ses``, ``run``,
+        ``trial_nr`` and ``rep``.
         """
         index = self.read_trial_index()
-        rows = index[(index["sub"] == int(sub)) & (index["video"] == int(video))
+        rows = index[(index["sub"] == _number(sub)) & (index["video"] == int(video))
                      & (index["direction"] == direction)]
         if rows.empty:
             raise DataNotFoundError(
                 f"sub={sub} has no eye-tracking trial for video {video} / {direction}")
         out = []
         for row in rows.sort_values("rep").itertuples(index=False):
-            out.append(self.read_trial_gaze(sub, int(row.ses), int(row.run), int(row.trial_nr),
-                                            **kwargs))
+            gaze = self.read_trial_gaze(sub, int(row.ses), int(row.run), int(row.trial_nr), **kwargs)
+            gaze.attrs.update(ses=int(row.ses), run=int(row.run), trial_nr=int(row.trial_nr),
+                              rep=int(row.rep))
+            out.append(gaze)
         return out
 
     def read_video_gaze_array(self, sub, video, direction="fw", *, sampling="frame",
                               frames=60, units="deg"):
         """Gaze resampled to the video frame grid: ``(n_rep, frames, 2)``.
+
+        ``n_rep`` is the length of :meth:`read_video_gaze`, normally 2.
 
         Each frame is summarised by the median gaze position of its samples, which
         puts gaze on the same axis as per-frame video features.
@@ -265,12 +313,14 @@ def _phase_duration(row, phase):
 
 
 def _filtered_valid(frame, padding_s=0.100, max_velocity_deg_s=1000.0):
-    """The published gaze filters (blink padding, velocity) applied to one trial.
+    """The published gaze filters (blink padding, velocity) applied to a whole run.
 
-    Kept local to AOTaccess so the API does not depend on the analysis package.
+    ``frame`` holds consecutive samples with ``x_deg`` and ``y_deg``. The mean of
+    the result over a run is ``valid_frac_filtered`` in ``qc_runs.tsv``. Kept
+    local to AOTaccess so the API does not depend on the analysis package.
     """
-    x = frame["x"].to_numpy(dtype=float)
-    y = frame["y"].to_numpy(dtype=float)
+    x = frame["x_deg"].to_numpy(dtype=float)
+    y = frame["y_deg"].to_numpy(dtype=float)
     keep = frame["valid"].to_numpy().astype(bool) & np.isfinite(x) & np.isfinite(y)
     blink = frame["blink"].to_numpy().astype(bool)
     if blink.any() and padding_s > 0:
@@ -279,7 +329,7 @@ def _filtered_valid(frame, padding_s=0.100, max_velocity_deg_s=1000.0):
                               mode="same") > 0
         keep &= ~dilated
     if max_velocity_deg_s and max_velocity_deg_s < np.inf and len(x) > 1:
-        t = frame["t"].to_numpy(dtype=float)
+        t = frame["t_el"].to_numpy(dtype=float)
         consecutive = keep[1:] & keep[:-1]
         with np.errstate(invalid="ignore", divide="ignore"):
             speed = np.hypot(np.diff(x), np.diff(y)) / np.diff(t)

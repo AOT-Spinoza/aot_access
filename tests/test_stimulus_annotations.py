@@ -100,6 +100,19 @@ def test_moten_filter_info_rejects_bad_freq(synthetic_localizers):
         stim.read_moten_filter_info(8)
 
 
+@pytest.mark.parametrize("reader", [
+    "read_qwen_description", "read_qwen_embedding", "read_sbert_embeddings",
+    "read_semantic_segmentation", "read_action_detection", "read_action_classification",
+    "read_captioning", "read_depth_estimation", "read_keypoint_detection",
+    "read_instance_segmentation", "read_object_detection", "read_video_behavior",
+    "read_video_behavior_sdt",
+])
+def test_missing_annotation_names_the_path(tmp_path, reader):
+    stim = StimuliInfoAccess(root_dir=tmp_path)
+    with pytest.raises(DataNotFoundError, match="0012_rv.mp4"):
+        getattr(stim, reader)(12, "rv")
+
+
 @pytest.mark.cluster
 def test_available_annotations(stim):
     kinds = stim.available_annotations(1, "fw")
