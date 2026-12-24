@@ -169,3 +169,27 @@ def synthetic_roi(tmp_path):
         mask,
     )
     return tmp_path
+
+
+@pytest.fixture
+def tiny_brain_axis():
+    """A 13-location stand-in for the dataset's 170k grayordinate axis.
+
+    Same shape of thing at toy size: two cortical surfaces of 5 vertices with a
+    'medial wall' left out, a midline structure and a left/right voxel pair.
+    """
+    from nibabel.cifti2 import BrainModelAxis
+
+    affine = np.diag([1.6, 1.6, 1.6, 1.0])
+    shape = (4, 4, 4)
+
+    def voxels(name, ijk):
+        return BrainModelAxis(name=name, voxel=np.array(ijk), affine=affine, volume_shape=shape)
+
+    return (
+        BrainModelAxis.from_surface([0, 2, 4], 5, name="CortexLeft")
+        + BrainModelAxis.from_surface([0, 1, 2, 3], 5, name="CortexRight")
+        + voxels("BRAIN_STEM", [[0, 0, 0], [0, 0, 1]])
+        + voxels("THALAMUS_LEFT", [[1, 0, 0], [1, 0, 1]])
+        + voxels("THALAMUS_RIGHT", [[2, 0, 0], [2, 0, 1]])
+    )
