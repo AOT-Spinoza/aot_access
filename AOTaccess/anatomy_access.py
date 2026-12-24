@@ -1,9 +1,11 @@
 """Access to per-subject anatomical reference images."""
 
 import nibabel as nib
+import numpy as np
 
 from AOTaccess.config import Config
 from AOTaccess.errors import DataNotFoundError
+from AOTaccess.grayordinates import normalize_hemi
 from AOTaccess.naming import fmt_sub
 
 
@@ -25,9 +27,9 @@ _ANAT_7T = {
     "Chimap": ("qsm", "acq-MEGRE_space-3T_Chimap", "ppm",
                "magnetic susceptibility (QSM) from the multi-echo GRE"),
     "veins": ("qsm", "acq-MEGRE_space-3T_desc-veins_mask", "binary",
-              "vein mask, from the susceptibility map"),
+              "vein mask, from the susceptibility map (a fraction where resampled)"),
     "arteries": ("tof", "acq-TOFMRA_space-3T_desc-arteries_mask", "binary",
-                 "artery mask, from the time-of-flight angiogram"),
+                 "artery mask, from the time-of-flight angiogram (a fraction where resampled)"),
     "Chimap_vesselness": ("qsm", "acq-MEGRE_space-3T_desc-vesselness_Chimap", "a.u.",
                           "vesselness of the susceptibility map"),
     "angio_vesselness": ("tof", "acq-TOFMRA_space-3T_desc-vesselness_angio", "a.u.",
@@ -58,6 +60,23 @@ _ANAT_7T = {
     "inplaneT2": ("artifact_corrected_raw", "acq-GRE_space-3T_inplaneT2", "a.u.",
                   "in-plane T2 GRE; not available for sub-001 and sub-005"),
 }
+
+# The originals, and the grids of the betas on which there are copies of them.
+_ANAT_7T_RESOLUTIONS = ("0p5mm", "2p0mm", "1p25mm")
+# Depths of the copies on the surface: the centres of 10 layers of equal volume.
+_ANAT_7T_DEPTHS = (0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95)
+
+
+def _resampled_7t_parts(suffix):
+    """What the names of the resampled files are made of, from the suffix of the original.
+
+    ``"acq-MEGRE_space-3T_desc-veins_mask"`` gives ``("acq-MEGRE_", "veinsFraction",
+    "probseg")``. A mask becomes a fraction when it is resampled.
+    """
+    before, after = suffix.split("space-3T_")
+    desc, _, kind = after.rpartition("_")
+    desc = desc.replace("desc-", "")
+    return (before, desc + "Fraction", "probseg") if kind == "mask" else (before, desc, kind)
 
 
 class AnatomyAccess:
@@ -207,7 +226,7 @@ class AnatomyAccess:
         return nib.load(path)
 
     # ------------------------------------------------------------------
-    # 7T quantitative anatomy (0.5 mm)
+    # 7T quantitative anatomy (0.5 mm, beta grids, surface)
     # ------------------------------------------------------------------
     @staticmethod
     def anat7t_maps():
@@ -215,49 +234,125 @@ class AnatomyAccess:
 
         ``"T1map"`` (ms), ``"T2starmap"`` (ms) and ``"Chimap"`` (ppm) are
         quantitative and comparable across subjects. ``"veins"`` and
-        ``"arteries"`` are binary masks. The rest are contrast images in
-        arbitrary units.
+        ``"arteries"`` are binary masks at 0.5 mm; on the grids of the betas
+        and on the surface they are **fractions** from 0 to 1. The rest are
+        contrast images in arbitrary units.
         """
         return {
             name: {"unit": unit, "description": description}
             for name, (_, _, unit, description) in _ANAT_7T.items()
         }
 
-    def anat7t_path(self, sub, name):
-        """Path to one 7T image; ``name`` is a key of :meth:`anat7t_maps`."""
+    @staticmethod
+    def anat7t_depths():
+        """The 10 cortical depths of :meth:`read_anat7t_surface`, one per row.
+
+        Fractions of the local cortical volume, counted from the white surface
+        (0) to the pial surface (1): 0.05, 0.15, ... 0.95.
+        """
+        return np.array(_ANAT_7T_DEPTHS)
+
+    def _anat7t_dir(self, sub):
+        return self.config.path("anatomy_7t") / f"sub-{fmt_sub(sub)}"
+
+    @staticmethod
+    def _anat7t_entry(name):
+        """Folder and file suffix of the 0.5 mm image."""
         if name not in _ANAT_7T:
             raise ValueError(f"Unknown 7T image {name!r}; available: {list(_ANAT_7T)}")
-        folder, suffix, _, _ = _ANAT_7T[name]
-        sub_t = f"sub-{fmt_sub(sub)}"
-        return (
-            self.config.path("anatomy_7t")
-            / sub_t / folder / f"{sub_t}_ses-AOTanat_{suffix}.nii.gz"
-        )
+        return _ANAT_7T[name][:2]
+
+    def anat7t_path(self, sub, name, resolution="0p5mm"):
+        """Path to one 7T image; ``name`` is a key of :meth:`anat7t_maps`.
+
+        ``resolution`` is ``"0p5mm"`` (the original), ``"2p0mm"`` or ``"1p25mm"``.
+        """
+        folder, suffix = self._anat7t_entry(name)
+        if resolution not in _ANAT_7T_RESOLUTIONS:
+            raise ValueError(
+                f"resolution of a 7T image must be one of {_ANAT_7T_RESOLUTIONS}, got {resolution!r}")
+        if resolution != "0p5mm":
+            folder = f"res-{resolution}"
+            before, desc, kind = _resampled_7t_parts(suffix)
+            desc = f"desc-{desc}_" if desc else ""
+            suffix = f"{before}space-3T_res-{resolution}_{desc}{kind}"
+        return self._anat7t_dir(sub) / folder / f"sub-{fmt_sub(sub)}_ses-AOTanat_{suffix}.nii.gz"
+
+    def anat7t_surface_path(self, sub, name, hemi):
+        """Path to one 7T image on the surface of one hemisphere (``"L"`` or ``"R"``)."""
+        before, desc, kind = _resampled_7t_parts(self._anat7t_entry(name)[1])
+        desc = desc[:1].upper() + desc[1:]
+        return self._anat7t_dir(sub) / "fsnative" / (
+            f"sub-{fmt_sub(sub)}_ses-AOTanat_{before}hemi-{normalize_hemi(hemi)}"
+            f"_space-fsnative_desc-equivol10{desc}_{kind}.func.gii")
 
     def available_anat7t(self, sub):
-        """Names of the 7T images that exist for one subject."""
-        root = self.config.path("anatomy_7t") / f"sub-{fmt_sub(sub)}"
+        """Names of the 7T images that exist for one subject (at 0.5 mm)."""
+        root = self._anat7t_dir(sub)
         if not root.is_dir():
             raise DataNotFoundError(f"No 7T anatomy for this subject: {root}")
         return [name for name in _ANAT_7T if self.anat7t_path(sub, name).exists()]
 
-    def read_anat7t(self, sub, name):
-        """Read one 7T image as stored.
+    def read_anat7t(self, sub, name, resolution="0p5mm"):
+        """Read one 7T image as stored: the 0.5 mm original, or its copy on a beta grid.
 
-        All of a subject's 7T images share one 0.5 mm grid, ``(512, 512, 512)``,
-        which is also the grid of the subject's FreeSurfer reconstruction
-        (``mri/T1.mgz``, ``ribbon.mgz``), so those index each other directly.
-        World coordinates agree with the ``space-T1w`` functional data; going to
-        the 2.0 or 1.25 mm grid takes resampling but no registration.
+        Parameters:
+            sub (int): Subject number.
+            name (str): A key of :meth:`anat7t_maps`.
+            resolution (str): ``"0p5mm"`` (default) for the original.
+                ``"2p0mm"`` or ``"1p25mm"`` for the grid of the ``space-T1w``
+                betas of that resolution, where each value is the mean of the
+                original over the voxel.
 
-        Background is stored as **0, not NaN**. The susceptibility map covers
-        slightly less than the others: up to 0.7 % of cortical voxels are 0.
+        **Missing data is 0 in the 0.5 mm originals and NaN on the beta
+        grids.** The susceptibility map and the vein maps cover slightly less
+        than the others: 1 to 2 % of the voxels of the default brain mask have
+        no data. World coordinates agree with the ``space-T1w`` functional data
+        at every resolution.
 
-        Returns a ``nibabel`` image, which loads its data only when asked. Use
-        ``np.asarray(img.dataobj, dtype=np.float32)`` rather than
-        ``img.get_fdata()`` to need 0.5 GB per image instead of 1 GB.
+        **At 0.5 mm.** All of a subject's 7T images share one grid,
+        ``(512, 512, 512)``, which is also the grid of the subject's
+        FreeSurfer reconstruction (``mri/T1.mgz``, ``ribbon.mgz``), so those
+        index each other directly.
+
+        **On a beta grid.** Shape and affine are those of the betas, so a
+        brain mask of the same resolution selects the same voxels in both.
+        ``"veins"`` and ``"arteries"`` are not masks here: they hold the
+        fraction of the voxel (of its part with data) that is vessel, 0 to 1.
+
+        Returns a ``nibabel`` image, which loads its data only when asked. For
+        the originals use ``np.asarray(img.dataobj, dtype=np.float32)`` rather
+        than ``img.get_fdata()`` to need 0.5 GB per image instead of 1 GB.
         """
-        path = self.anat7t_path(sub, name)
+        path = self.anat7t_path(sub, name, resolution)
         if not path.exists():
-            raise DataNotFoundError(f"7T image not found: {path} (sub={sub}, name={name})")
+            raise DataNotFoundError(
+                f"7T image not found: {path} (sub={sub}, name={name}, resolution={resolution})")
         return nib.load(path)
+
+    def read_anat7t_surface(self, sub, name, hemi=None):
+        """Read one 7T image on the subject's cortical surface: float32 ``(10, vertices)``.
+
+        Row *i* is the depth ``anat7t_depths()[i]``: the first row lies just
+        above the white matter, the last just below the pial surface.
+        Columns are the vertices of the subject's FreeSurfer surfaces, those
+        of ``AOTSubject.get_betas(space="fsnative")`` in the same order.
+
+        Parameters:
+            sub (int): Subject number.
+            name (str): A key of :meth:`anat7t_maps`.
+            hemi (str): ``"L"`` or ``"R"``; default both, left then right.
+
+        **NaN is missing data** (the 0.5 mm originals use 0), and the medial
+        wall is NaN. ``"veins"`` and ``"arteries"`` are fractions from 0 to 1,
+        not masks. Neighbouring depths are not independent: the cortex is only
+        about 5 voxels of 0.5 mm thick.
+        """
+        depths = []
+        for h in ("L", "R") if hemi is None else (hemi,):
+            path = self.anat7t_surface_path(sub, name, h)
+            if not path.exists():
+                raise DataNotFoundError(
+                    f"7T surface map not found: {path} (sub={sub}, name={name}, hemi={h})")
+            depths.append(np.stack([array.data for array in nib.load(path).darrays]))
+        return np.concatenate(depths, axis=1)

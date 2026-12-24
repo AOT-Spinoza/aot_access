@@ -107,8 +107,14 @@ The text descriptions and their embeddings exist for the `fw` videos only.
 derivatives/anat-3T/sub-XXX/fiducial/res-RES/   # T1w, T2w and cortex masks on the grid of the betas
   sub-XXX_ses-3Tanat_T1w_FS_T2BM_crop_resampled.nii.gz
   sub-XXX_FScortexGM{,_dil,_sm}_T2BM_crop_resampled.nii.gz
-derivatives/anat-7T/sub-XXX/                    # quantitative maps, one 0.5 mm grid per subject
-  {T1,T2,qsm,tof,artifact_corrected_raw}/
+derivatives/anat-7T/                            # quantitative maps
+  README.md                                     # about the resampled files; being added
+  sub-XXX/
+    {T1,T2,qsm,tof,artifact_corrected_raw}/     # one 0.5 mm grid per subject
+    res-RES/                                    # on the grid of the betas; being added
+      sub-XXX_ses-AOTanat_acq-mp2rageUP_space-3T_res-RES_T1map.{nii.gz,json}
+    fsnative/                                   # on the surface, 10 depths; being added
+      sub-XXX_ses-AOTanat_acq-mp2rageUP_hemi-{L,R}_space-fsnative_desc-equivol10_T1map.{func.gii,json}
 derivatives/freesurfer_AOT/sub-XXX/             # FreeSurfer reconstruction
 derivatives/pycortex/db/sub-XXX/                # the same surfaces for pycortex
 derivatives/transforms/sub-XXX/                 # registrations
