@@ -123,3 +123,77 @@ def test_fiducial_readers_missing_raise(synthetic_anatomy):
         a.read_t2w_fiducial(4, resolution="2p0mm")
     with pytest.raises(DataNotFoundError):
         a.read_fiducial_mask(4, resolution="2p0mm")
+
+
+# ---------------------------------------------------------------------------
+# 7T quantitative anatomy
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def synthetic_7t(tmp_path):
+    sub = tmp_path / "derivatives" / "anat-7T" / "sub-004"
+    stem = "sub-004_ses-AOTanat_acq-"
+    _save_nii(sub / "T1" / f"{stem}mp2rageUP_space-3T_T1map.nii.gz", _np.full((4, 4, 4), 2000.0))
+    _save_nii(sub / "qsm" / f"{stem}MEGRE_space-3T_desc-veins_mask.nii.gz")
+    return tmp_path
+
+
+def test_anat7t_reads_the_named_map(synthetic_7t):
+    a = AnatomyAccess(root_dir=synthetic_7t)
+    img = a.read_anat7t(4, "T1map")
+    assert float(_np.asarray(img.dataobj).max()) == 2000.0
+    assert a.anat7t_path(4, "veins").parent.name == "qsm"
+    assert a.available_anat7t(4) == ["T1map", "veins"]
+
+
+def test_anat7t_missing_file_and_unknown_name(synthetic_7t):
+    a = AnatomyAccess(root_dir=synthetic_7t)
+    with pytest.raises(DataNotFoundError, match="T2starmap"):
+        a.read_anat7t(4, "T2starmap")
+    with pytest.raises(ValueError, match="T1map"):
+        a.anat7t_path(4, "T1")
+    with pytest.raises(DataNotFoundError, match="sub-009"):
+        a.available_anat7t(9)
+
+
+def test_anat7t_units_are_listed_for_the_quantitative_maps():
+    maps = AnatomyAccess.anat7t_maps()
+    assert {n: maps[n]["unit"] for n in ("T1map", "T2starmap", "Chimap")} == {
+        "T1map": "ms", "T2starmap": "ms", "Chimap": "ppm"}
+    assert all(set(m) == {"unit", "description"} for m in maps.values())
+
+
+@pytest.mark.cluster
+def test_every_anat7t_file_is_reachable_by_name(aot_config):
+    """Names and files match one to one, so nothing in the store is hidden."""
+    a = AnatomyAccess(config=aot_config)
+    for sub in range(1, 9):
+        root = aot_config.path("anatomy_7t") / f"sub-{sub:03d}"
+        on_disk = {p for p in root.rglob("*.nii.gz") if not p.name.startswith("._")}
+        assert {a.anat7t_path(sub, n) for n in a.available_anat7t(sub)} == on_disk
+        missing = set(a.anat7t_maps()) - set(a.available_anat7t(sub))
+        assert missing == ({"inplaneT2"} if sub in (1, 5) else set())
+
+
+@pytest.mark.cluster
+@pytest.mark.parametrize("sub", range(1, 9))
+def test_anat7t_shares_the_freesurfer_grid(aot_config, sub):
+    from AOTaccess.freesurfer_access import FreeSurferAccess
+
+    a = AnatomyAccess(config=aot_config)
+    t1 = FreeSurferAccess(config=aot_config).read_t1(sub)
+    for name in a.available_anat7t(sub):
+        img = a.read_anat7t(sub, name)
+        assert img.shape == t1.shape == (512, 512, 512)
+        np.testing.assert_allclose(img.affine, t1.affine, atol=1e-3)
+
+
+@pytest.mark.cluster
+def test_anat7t_t1_separates_white_from_gray_matter(aot_config):
+    """Units and alignment on real tissue: 7T T1 is ~1.3 s in WM, ~2.2 s in cortex."""
+    from AOTaccess.freesurfer_access import FreeSurferAccess
+
+    t1 = np.asarray(AnatomyAccess(config=aot_config).read_anat7t(2, "T1map").dataobj,
+                    dtype=np.float32)
+    ribbon = np.asarray(FreeSurferAccess(config=aot_config).read_ribbon(2).dataobj)
+    assert 1200 < np.median(t1[np.isin(ribbon, (2, 41))]) < 1450
+    assert 2000 < np.median(t1[np.isin(ribbon, (3, 42))]) < 2500

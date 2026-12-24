@@ -111,3 +111,18 @@ The GM masks share the affine of `space-T1w_res-XpXmm` derivatives, so
 they can be used directly as voxel selectors; access via
 {meth}`~AOTaccess.subject.AOTSubject.get_gray_matter_mask` or
 {meth}`~AOTaccess.anatomy_access.AnatomyAccess.read_gray_matter_mask`.
+
+## `derivatives/anat-7T/` — quantitative 7T anatomy
+
+```text
+sub-XXX/
+  T1/                      # T1map, T1-weighted MP2RAGE images
+  T2/                      # T2starmap
+  qsm/                     # Chimap, its vesselness, veins mask
+  tof/                     # vesselness of the angiogram, arteries mask
+  artifact_corrected_raw/  # MP2RAGE inversions, GRE echoes, T2w, FLAIR, angiogram
+```
+
+One 0.5 mm grid per subject, identical to `freesurfer_AOT/sub-XXX/mri/T1.mgz`.
+Read through {meth}`~AOTaccess.anatomy_access.AnatomyAccess.read_anat7t`; see
+[7T quantitative anatomy](../user_guide/anatomy_7t.md).

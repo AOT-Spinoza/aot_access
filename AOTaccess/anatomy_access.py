@@ -16,6 +16,49 @@ _GM_VARIANTS = {
     "cortex_sm":  "FScortexGM_sm_T2BM_crop_resampled",   # smoothed float in [0, 1], ~160 k nonzero
 }
 
+# 7T anatomy: name -> (folder, file suffix after `sub-XXX_ses-AOTanat_`, unit, description).
+_ANAT_7T = {
+    "T1map": ("T1", "acq-mp2rageUP_space-3T_T1map", "ms",
+              "quantitative T1 from MP2RAGE"),
+    "T2starmap": ("T2", "acq-MEGRE_space-3T_T2starmap", "ms",
+                  "quantitative T2* from the multi-echo GRE (stored values stop at 300)"),
+    "Chimap": ("qsm", "acq-MEGRE_space-3T_Chimap", "ppm",
+               "magnetic susceptibility (QSM) from the multi-echo GRE"),
+    "veins": ("qsm", "acq-MEGRE_space-3T_desc-veins_mask", "binary",
+              "vein mask, from the susceptibility map"),
+    "arteries": ("tof", "acq-TOFMRA_space-3T_desc-arteries_mask", "binary",
+                 "artery mask, from the time-of-flight angiogram"),
+    "Chimap_vesselness": ("qsm", "acq-MEGRE_space-3T_desc-vesselness_Chimap", "a.u.",
+                          "vesselness of the susceptibility map"),
+    "angio_vesselness": ("tof", "acq-TOFMRA_space-3T_desc-vesselness_angio", "a.u.",
+                         "vesselness of the time-of-flight angiogram"),
+    "T1w": ("T1", "acq-mp2rageUP_space-3T_T1w", "a.u.",
+            "T1-weighted MP2RAGE image"),
+    "T1w_mprageise": ("T1", "acq-mp2rageUP_space-3T_desc-mprageise_T1w", "a.u.",
+                      "T1-weighted MP2RAGE image, MPRAGEised"),
+    "T1w_borderenhance": ("T1", "acq-mp2rageUP_space-3T_desc-borderenhance_T1w", "a.u.",
+                          "T1-weighted MP2RAGE image, border-enhanced"),
+    "UNIT1_inv-1": ("artifact_corrected_raw", "acq-mp2rageUP_inv-1_part-mag_space-3T_UNIT1",
+                    "a.u.", "MP2RAGE magnitude, first inversion"),
+    "UNIT1_inv-2": ("artifact_corrected_raw", "acq-mp2rageUP_inv-2_part-mag_space-3T_UNIT1",
+                    "a.u.", "MP2RAGE magnitude, second inversion"),
+    "T2starw_echo-1": ("artifact_corrected_raw", "acq-MEGRE_echo-1_part-mag_space-3T_T2starw",
+                       "a.u.", "multi-echo GRE magnitude, TE 3.0 ms"),
+    "T2starw_echo-2": ("artifact_corrected_raw", "acq-MEGRE_echo-2_part-mag_space-3T_T2starw",
+                       "a.u.", "multi-echo GRE magnitude, TE 11.5 ms"),
+    "T2starw_echo-3": ("artifact_corrected_raw", "acq-MEGRE_echo-3_part-mag_space-3T_T2starw",
+                       "a.u.", "multi-echo GRE magnitude, TE 20.0 ms"),
+    "T2starw_echo-4": ("artifact_corrected_raw", "acq-MEGRE_echo-4_part-mag_space-3T_T2starw",
+                       "a.u.", "multi-echo GRE magnitude, TE 28.5 ms"),
+    "T2w": ("artifact_corrected_raw", "acq-3DTSE_space-3T_T2w", "a.u.",
+            "T2-weighted 3D TSE"),
+    "FLAIR": ("artifact_corrected_raw", "space-3T_FLAIR", "a.u.", "FLAIR"),
+    "angio": ("artifact_corrected_raw", "acq-TOFMRA_space-3T_angio", "a.u.",
+              "time-of-flight angiogram"),
+    "inplaneT2": ("artifact_corrected_raw", "acq-GRE_space-3T_inplaneT2", "a.u.",
+                  "in-plane T2 GRE; not available for sub-001 and sub-005"),
+}
+
 
 class AnatomyAccess:
     def __init__(self, root_dir=None, config=None):
@@ -161,4 +204,60 @@ class AnatomyAccess:
                 f"Anatomy fiducial brain mask not found: {path} "
                 f"(sub={sub}, resolution={resolution})"
             )
+        return nib.load(path)
+
+    # ------------------------------------------------------------------
+    # 7T quantitative anatomy (0.5 mm)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def anat7t_maps():
+        """The 7T images by name: ``{name: {"unit": ..., "description": ...}}``.
+
+        ``"T1map"`` (ms), ``"T2starmap"`` (ms) and ``"Chimap"`` (ppm) are
+        quantitative and comparable across subjects. ``"veins"`` and
+        ``"arteries"`` are binary masks. The rest are contrast images in
+        arbitrary units.
+        """
+        return {
+            name: {"unit": unit, "description": description}
+            for name, (_, _, unit, description) in _ANAT_7T.items()
+        }
+
+    def anat7t_path(self, sub, name):
+        """Path to one 7T image; ``name`` is a key of :meth:`anat7t_maps`."""
+        if name not in _ANAT_7T:
+            raise ValueError(f"Unknown 7T image {name!r}; available: {list(_ANAT_7T)}")
+        folder, suffix, _, _ = _ANAT_7T[name]
+        sub_t = f"sub-{fmt_sub(sub)}"
+        return (
+            self.config.path("anatomy_7t")
+            / sub_t / folder / f"{sub_t}_ses-AOTanat_{suffix}.nii.gz"
+        )
+
+    def available_anat7t(self, sub):
+        """Names of the 7T images that exist for one subject."""
+        root = self.config.path("anatomy_7t") / f"sub-{fmt_sub(sub)}"
+        if not root.is_dir():
+            raise DataNotFoundError(f"No 7T anatomy for this subject: {root}")
+        return [name for name in _ANAT_7T if self.anat7t_path(sub, name).exists()]
+
+    def read_anat7t(self, sub, name):
+        """Read one 7T image as stored.
+
+        All of a subject's 7T images share one 0.5 mm grid, ``(512, 512, 512)``,
+        which is also the grid of the subject's FreeSurfer reconstruction
+        (``mri/T1.mgz``, ``ribbon.mgz``), so those index each other directly.
+        World coordinates agree with the ``space-T1w`` functional data; going to
+        the 2.0 or 1.25 mm grid takes resampling but no registration.
+
+        Background is stored as **0, not NaN**. The susceptibility map covers
+        slightly less than the others: up to 0.7 % of cortical voxels are 0.
+
+        Returns a ``nibabel`` image, which loads its data only when asked. Use
+        ``np.asarray(img.dataobj, dtype=np.float32)`` rather than
+        ``img.get_fdata()`` to need 0.5 GB per image instead of 1 GB.
+        """
+        path = self.anat7t_path(sub, name)
+        if not path.exists():
+            raise DataNotFoundError(f"7T image not found: {path} (sub={sub}, name={name})")
         return nib.load(path)

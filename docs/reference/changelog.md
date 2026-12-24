@@ -8,6 +8,12 @@ Maintained per release. Currently pre-release; see the git log on the
 
 ## Unreleased
 
+- 7T quantitative anatomy:
+  {meth}`~AOTaccess.anatomy_access.AnatomyAccess.read_anat7t` reads the 0.5 mm
+  T1, T2\* and susceptibility maps, the vein and artery masks and the contrast
+  images by name;
+  {meth}`~AOTaccess.anatomy_access.AnatomyAccess.anat7t_maps` lists them with
+  their units.
 - sub-006 is now a first-class ROI subject. The `aot_rois` toolchain
   added it to the library on 2026-08-21 (556 ROIs, matching sub-005;
   `missing_rois` empty) and bumped the manifest to schema 1.1.0. Its
