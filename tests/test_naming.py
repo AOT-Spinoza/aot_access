@@ -24,8 +24,8 @@ def test_fmt_ses_int_is_two_digits():
 def test_fmt_ses_string_session_passthrough():
     # localizer sessions are strings and must survive unchanged
     assert fmt_ses("pRF") == "pRF"
-    assert fmt_ses("fLOC") == "fLOC"
-    assert fmt_ses("ses-fLOC") == "fLOC"
+    assert fmt_ses("fLocDur") == "fLocDur"
+    assert fmt_ses("ses-fLocDur") == "fLocDur"
 
 
 def test_fmt_run():
@@ -38,6 +38,12 @@ def test_fmt_run():
 def test_numbers_from_a_table_are_padded_like_integers(number):
     assert (fmt_sub(number), fmt_ses(number), fmt_run(number), fmt_video(number)) == (
         "008", "08", "08", "0008")
+
+
+def test_strings_of_digits_are_padded_like_numbers():
+    assert (fmt_sub("8"), fmt_ses("8"), fmt_run("8"), fmt_video("8")) == ("008", "08", "08", "0008")
+    assert (fmt_ses("ses-8"), fmt_run("08"), fmt_video("0008")) == ("08", "08", "0008")
+    assert fmt_run("01flicker") == "01flicker"
 
 
 def test_other_numbers_are_not_rounded():

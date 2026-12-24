@@ -157,8 +157,8 @@ def compute_ncsnr_brain_mask(
     repetitions. The on-disk ``noiseceiling_dir-{fw,rv}`` map is a
     monotone function of NCSNR (per direction), so averaging it across
     sessions and directions and thresholding gives the same qualitative
-    answer as averaging NCSNR itself: *voxels that show reliable signal
-    across most of the subject's main-task data*.
+    answer as averaging NCSNR itself. At the default threshold of 0 that is
+    every voxel with data, reliable or not.
 
     Voxels where the NC map is NaN in some sessions (skull, air,
     drop-out) are treated as 0 for averaging — they contribute toward
@@ -171,13 +171,13 @@ def compute_ncsnr_brain_mask(
     sessions : list[int] | None
         Main-task sessions to average over. ``None`` → discover every
         integer session present in the GLMsingle store. Non-integer
-        labels (``"pRF"`` / ``"fLOC"``) are ignored.
+        labels (``"pRF"`` / ``"fLocDur"``) are ignored.
     directions : tuple[str, ...]
-        Directions to combine; default both ``"fw"`` and ``"rv"`` to
-        match the standard "any reliable signal" semantics.
+        Directions to combine; default both ``"fw"`` and ``"rv"``.
     threshold : float
-        Inclusion threshold on the averaged NC value (default ``0.0`` —
-        any reliable signal; raise to e.g. ``0.05`` for a tighter mask).
+        Inclusion threshold on the averaged NC value (default ``0.0``: all
+        voxels with data). Even voxels far from cortex average about 0.12,
+        so it takes e.g. ``0.2`` to select reliable ones.
     glmtype, resolution
         Forwarded to :class:`GLMSingleAccess`. Only ``TYPED`` carries
         the per-direction noise-ceiling maps.

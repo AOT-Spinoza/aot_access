@@ -72,8 +72,16 @@ def test_group_maps_default_to_the_resolution_of_the_store(synthetic_roi):
 
 
 def test_unknown_atlas_lists_the_atlases(synthetic_roi):
-    with pytest.raises(ValueError, match="'wang'.*demo.*seg"):
-        ROIAccess(root_dir=synthetic_roi).atlas_rois("wang")
+    _edit_manifest(synthetic_roi, lambda m: m["path_templates"].update(fsnative_surface_label={
+        "template": "{sub}_{atlas}_{hemi}_{roi}.label.gii", "parameters": ["sub", "atlas", "hemi", "roi"]}))
+    r = ROIAccess(root_dir=synthetic_roi)
+    for call in (
+        lambda: r.atlas_rois("wang"),
+        lambda: r.read_mask(1, "AAA", atlas="wang"),
+        lambda: r.read_surface_label(1, "AAA", "L", atlas="wang"),
+    ):
+        with pytest.raises(ValueError, match="'wang'.*demo.*seg"):
+            call()
 
 
 def test_default_cons_falls_back_to_an_atlas_sole_level(synthetic_roi):
@@ -150,6 +158,7 @@ def test_first_build_partial_atlas_does_not_substitute_a_wrong_level(
     vol = synthetic_roi / "derivatives/roi/sub-001/fsnative_volume"
     (vol / "atlas-fresh/res-2p0mm/cons-strict").mkdir(parents=True)
     (vol / "atlas-demo/res-2p0mm/cons-strict").mkdir(parents=True)
+    _edit_manifest(synthetic_roi, lambda m: m["atlases"].update(fresh={"rois": ["AAA"]}))
 
     r = ROIAccess(root_dir=synthetic_roi)
     assert r.available_cons(1, "fresh") == ["strict"]

@@ -11,7 +11,6 @@ whose ``t`` column is in seconds from the requested phase onset.
 """
 
 # Authors: the AOT dataset maintainers
-# License: BSD (3-clause)
 
 import numpy as np
 
@@ -53,9 +52,9 @@ for v in viewings:
 # Gaze on the video frame grid
 # ---------------------------------------------------------------------------
 # For relating gaze to per-frame video features, resample to the 60 frames of the
-# clip (median gaze position per frame). The shape is always (2, 60, 2), and row
-# *i* is viewing *i*, as in ``get_video_betas``. A viewing without eye tracking is
-# NaN.
+# clip (median position of the valid samples per frame). The shape is always
+# (2, 60, 2), and row *i* is viewing *i*, as in ``get_video_betas``. A viewing
+# without eye tracking is NaN, and so is a frame without a valid sample.
 
 by_frame = subject.get_video_gaze_array(video=649, direction="fw")
 print(f"frame-aligned gaze: {by_frame.shape} (viewings x frames x [x, y] deg)")
@@ -76,5 +75,6 @@ print(mine[["ses", "run", "valid_frac", "align_median_ms", "included"]].head())
 # The EDFs contain no calibration or validation events, so absolute fixation
 # accuracy cannot be recovered. Report the spread of gaze instead:
 
-dispersion = np.sqrt(np.nanvar(gaze.x) + np.nanvar(gaze.y))
+valid = gaze[gaze.valid == 1]          # leaves out blinks and gaze outside the display
+dispersion = np.sqrt(np.var(valid.x) + np.var(valid.y))
 print(f"gaze dispersion during the clip: {dispersion:.3f} deg")

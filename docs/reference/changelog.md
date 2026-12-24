@@ -27,8 +27,12 @@ There has been no numbered release yet. The newest changes come first.
   duration localizers: `conditions`, `read_trials`, `read_betas`,
   `read_timeseries`, `reliability_null` and `cifti_path`.
 - 7T quantitative anatomy:
-  {meth}`~AOTaccess.anatomy_access.AnatomyAccess.read_anat7t` and
-  {meth}`~AOTaccess.anatomy_access.AnatomyAccess.anat7t_maps`. See
+  {meth}`~AOTaccess.anatomy_access.AnatomyAccess.read_anat7t` reads the maps at
+  0.5 mm, or with `resolution="2p0mm"` or `"1p25mm"` on the grid of the betas.
+  {meth}`~AOTaccess.anatomy_access.AnatomyAccess.read_anat7t_surface` reads them at
+  10 cortical depths on the vertices of the fsnative betas. `anat7t_depths` lists
+  the depths and `anat7t_maps` the maps. The resampled files are being added to
+  the dataset; until then these calls raise a `DataNotFoundError`. See
   {doc}`../user_guide/anatomy_7t`.
 - `python -m AOTaccess.coverage` and `aot-release audit` check the dataset. See
   {doc}`maintenance`.
@@ -42,6 +46,10 @@ There has been no numbered release yet. The newest changes come first.
   default, like the other named readers. They used `dog`.
 - `get_video_gaze_array` always returns `(2, frames, 2)`. Row *i* is viewing *i*,
   and a viewing without eye tracking is NaN. Before, such a viewing was absent.
+- `get_video_gaze_array` uses valid samples only, and a frame without one is NaN.
+  Before, blinks and gaze outside the display counted as positions. Of the 4.0
+  million frames with gaze, 0.4 % become NaN and 0.7 % change, 0.3 % by more than
+  half a degree.
 - The gaze filters of `apply_filters=True` work in degrees whatever `units` you
   ask for. With `"px"` and `"video"` they were applied to the wrong unit.
 - An ROI or mask that selects no voxel raises a `ValueError` instead of returning
@@ -65,6 +73,16 @@ There has been no numbered release yet. The newest changes come first.
   and checksums only with `verify=True`.
 - If your settings name an anatomy folder, only that one is used. The shared
   cluster folders are tried only when the settings name none.
+- `LocalizerAccess.read_map` and `map_path` raise a `ValueError` for a keyword that
+  the localizer does not have. Before, a mistake such as `res=` instead of
+  `resolution=` was ignored and gave the default map.
+- `trial_info` raises {class}`~AOTaccess.errors.DataNotFoundError` for a session or
+  run that does not exist. It returned an empty table.
+- `read_trial_gaze` raises a `ValueError` for unknown names in `columns`. It left
+  them out.
+- `get_roi_mask` has no arguments `space` and `res` any more. It never worked for
+  another grid than that of the subject's betas; use `ROIAccess.read_mask` for that.
+- `get_video_gaze_array` has no argument `sampling` any more. It had no effect.
 - An unknown atlas raises a `ValueError` that lists the atlases. The name of the
   MNI template must be the one in the ROI manifest; `"MNI"` always works.
 - `trial_table()` returns a copy.
@@ -73,7 +91,8 @@ There has been no numbered release yet. The newest changes come first.
 
 - `AOTAccess.read_betas_from_video` works again.
 - Numbers from a table, such as `973.0` or a numpy integer, are accepted for
-  subjects, sessions, runs and videos.
+  subjects, sessions, runs and videos. So are strings of digits: `"1"` means the
+  same as `1`.
 - `subjects()` and `sessions()` also find a copy of the dataset that holds only
   CIFTI or only surface betas.
 

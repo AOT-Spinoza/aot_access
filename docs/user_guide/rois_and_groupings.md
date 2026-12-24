@@ -19,7 +19,8 @@ sub.get_roi_mask("mFus_faces", atlas="rosenke_2021", hemi="R", cons="strict")
 
 The result is one 3-D boolean mask on the grid of the betas, limited to the
 subject's brain mask. A warning appears when more than half of an ROI falls
-outside the brain mask, as happens for subcortical ROIs with a cortical mask.
+outside the brain mask, as happens for subcortical ROIs with a cortical mask. For
+masks on another grid use `ROIAccess.read_mask`, described below.
 `roi=` and `atlas=` in `get_betas` and the other readers work the same way, also
 for `space="fsnative"`.
 

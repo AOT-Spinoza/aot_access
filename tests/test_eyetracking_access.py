@@ -146,6 +146,22 @@ def test_rows_of_the_gaze_array_are_repetitions(derivative, video, rep):
     assert np.isnan(array[1 - rep]).all()
 
 
+def test_the_gaze_array_uses_valid_samples_only(derivative):
+    """Invalid samples keep finite positions in the files, often far away."""
+    eye = EyetrackingAccess(root_dir=derivative)
+    before = eye.read_video_gaze_array(3, 649, "fw")[0]
+    s = eye.read_samples(3, 4, 3, ("trial_nr", "frame", "valid", "x_deg"))
+    movie = s.trial_nr == 2
+    half = movie & (s.frame == 5) & (s.index % 3 > 0)       # two thirds of frame 5
+    lost = half | (movie & (s.frame == 7))                  # and all of frame 7
+    _edit_samples(derivative, valid=np.where(lost, 0, s.valid), x_deg=np.where(lost, 99, s.x_deg))
+    after = eye.read_video_gaze_array(3, 649, "fw")[0]
+    assert np.isnan(after[7]).all()
+    np.testing.assert_allclose(after[5], before[5], atol=0.01)
+    others = np.setdiff1d(np.arange(60), [5, 7])
+    np.testing.assert_array_equal(after[others], before[others])
+
+
 def test_each_viewing_says_which_repetition_it_is(derivative):
     # The first showing of video 671 is absent, so its only gaze is repetition 1.
     only = EyetrackingAccess(root_dir=derivative).read_video_gaze(3, 671, "fw")
@@ -157,6 +173,19 @@ def test_subject_may_be_given_as_a_label(derivative):
     assert eye.sessions("sub-003") == [4]
     pd.testing.assert_frame_equal(
         eye.read_trial_gaze("sub-003", 4, 3, 2), eye.read_trial_gaze(3, 4, 3, 2))
+
+
+@pytest.mark.parametrize("ses, run", [("ses-04", "run-03"), ("04", "03"), ("4", "3"), (4.0, 3.0)])
+def test_session_and_run_may_be_given_as_labels(derivative, ses, run):
+    eye = EyetrackingAccess(root_dir=derivative)
+    assert eye.runs(3, ses) == [3]
+    pd.testing.assert_frame_equal(eye.read_trial_gaze(3, ses, run, 2), eye.read_trial_gaze(3, 4, 3, 2))
+
+
+def test_unknown_gaze_columns_are_refused(derivative):
+    eye = EyetrackingAccess(root_dir=derivative)
+    with pytest.raises(ValueError, match=r"\['x_deg', 'bogus'\]; available: \['t'.*'x', 'y'\]"):
+        eye.read_trial_gaze(3, 4, 3, 2, columns=["t", "x_deg", "bogus"])
 
 
 def _edit_samples(derivative, **columns):
@@ -241,6 +270,18 @@ def test_real_coordinates_and_filters(aot_config, sub, ses, run):
     from AOTaccess.eyetracking_access import _filtered_valid
     qc = eye.read_qc().set_index(["sub", "ses", "run"]).loc[(sub, ses, run)]
     assert _filtered_valid(s).mean() == pytest.approx(qc.valid_frac_filtered, abs=2e-5)
+
+
+@pytest.mark.cluster
+def test_real_frames_in_a_blink_are_nan(aot_config):
+    """The second viewing of this clip starts in a blink with finite positions 17 degrees away."""
+    eye = EyetrackingAccess(config=aot_config)
+    second = eye.read_video_gaze(1, 1830, "rv")[1]
+    start = second[second.frame == 0]
+    assert not start.valid.any() and start.x.median() < -10
+    array = eye.read_video_gaze_array(1, 1830, "rv")
+    assert np.isnan(array[1, 0]).all()
+    assert np.nanmax(np.abs(array)) < 6
 
 
 @pytest.mark.cluster

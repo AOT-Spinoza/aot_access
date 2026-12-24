@@ -113,6 +113,27 @@ def test_missing_annotation_names_the_path(tmp_path, reader):
         getattr(stim, reader)(12, "rv")
 
 
+@pytest.mark.parametrize("video", [973.0, np.int64(973), np.float32(973), "973"])
+def test_videos_may_be_numbers_from_a_table(tmp_path, video):
+    """The video column of the trial table holds floats."""
+    stim = StimuliInfoAccess(root_dir=tmp_path)
+    assert stim.get_video_path(video, "rv").name == "0973_rv.mp4"
+    assert stim.get_picture_path(video).name == "0973_fw.png"
+    clip = stim.get_video_annotation_dir(973)
+    for folder, name in (("qwen_description", "0973_fw.txt"), ("motion_energy/display", "0973_fw.h5"),
+                         ("semantic_segmentation/FCN_ResNet101", "0973_fw_FCN_ResNet101.hdf5")):
+        (clip / folder).mkdir(parents=True)
+        if name.endswith("txt"):
+            (clip / folder / name).write_text("a dog")
+            continue
+        with h5py.File(clip / folder / name, "w") as f:
+            f["motion_energy" if name.endswith("h5") else "frame_0"] = np.ones((2, 3))
+    assert stim.read_qwen_description(video) == "a dog"
+    assert stim.read_motion_energy_features(video).shape == (2, 3)
+    assert stim.read_semantic_segmentation(video).shape == (1, 2, 3)
+    assert "motion_energy" in stim.available_annotations(video)
+
+
 def test_detections_leave_out_frames_and_clips_without_any(tmp_path):
     """The three ways in which the files say that nothing was detected."""
     clip = tmp_path / "derivatives/stimuli/annotations/0012_rv.mp4"

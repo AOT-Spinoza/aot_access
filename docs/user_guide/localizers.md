@@ -49,8 +49,8 @@ Every map exists at both voxel sizes; choose with `resolution="1p25mm"`. The
 t-values treat trials as the unit and are meant for drawing regions, not for
 inference. Voxels outside the analysed mask are 0 in the `floc` and `time` maps.
 
-An unknown map, or a parameter that the chosen model does not have, raises a
-`ValueError` that lists the options. A file that is missing raises
+An unknown map or keyword, or a parameter that the chosen model does not have,
+raises a `ValueError` that lists the options. A file that is missing raises
 {class}`~AOTaccess.errors.DataNotFoundError` with its full path.
 
 ## Single trials

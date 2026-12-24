@@ -37,6 +37,15 @@ def test_unknown_map_raises(synthetic_localizers):
         la.read_map("demo", 1, "nope")
 
 
+def test_unknown_parameters_are_refused(synthetic_localizers):
+    """They used to be dropped, which gave the default map."""
+    la = LocalizerAccess(root_dir=synthetic_localizers)
+    for call in (la.map_path, la.read_map):
+        with pytest.raises(ValueError, match=r"\['resolution'\].*\['model', 'res'\]"):
+            call("demo", 1, "alpha", resolution="1p25mm")
+    assert "res-1p25mm" in la.map_path("demo", 1, "alpha", res="1p25mm").name
+
+
 def test_missing_manifest_raises_data_not_found(synthetic_localizers):
     la = LocalizerAccess(root_dir=synthetic_localizers)
     with pytest.raises(DataNotFoundError):
@@ -100,6 +109,17 @@ def test_real_prf_run_part_cv_holds_r2_only(aot_config):
     assert la.read_map("prf", 3, "r2", runpart="cv").ndim == 3
     with pytest.raises(DataNotFoundError, match="run-cv_model-gauss.*_ecc.nii.gz"):
         la.read_map("prf", 3, "ecc", runpart="cv")
+
+
+@pytest.mark.cluster
+def test_real_parameters_have_one_name(aot_config):
+    la = LocalizerAccess(config=aot_config)
+    assert la.read_map("floc", 1, "facesVsOthers", resolution="1p25mm").shape == (110, 130, 138)
+    for localizer, name, wrong in (("floc", "facesVsOthers", {"res": "1p25mm"}),
+                                   ("floc", "facesVsOthers", {"statistic": "effect"}),
+                                   ("prf", "r2", {"run": "cv"})):
+        with pytest.raises(ValueError, match="has no parameter"):
+            la.read_map(localizer, 1, name, **wrong)
 
 
 @pytest.mark.cluster

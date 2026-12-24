@@ -8,11 +8,11 @@ anatomy and not by signal. Other masks are available:
 
 * ``"cortex"`` — canonical (undilated) FreeSurfer cortex GM, ~61 k.
 * ``"cortex_sm"`` — smoothed soft cortex mask, float in [0, 1].
-* ``"ncsnr"`` — session-averaged GLMsingle noise-ceiling mask,
-  ~207 k voxels (use ``AOTSubject(sub, default_mask="ncsnr")`` to
-  pick it as the default).
+* ``"ncsnr"`` — session-averaged GLMsingle noise ceiling above 0:
+  all ~207 k voxels with data, also outside cortex (use
+  ``AOTSubject(sub, default_mask="ncsnr")`` to pick it as the default).
 
-This example compares the three anatomical masks with the data-driven one, and
+This example compares the three anatomical masks with that one, and
 the betas you get with each.
 """
 
@@ -27,14 +27,14 @@ default_bm = sub.get_brain_mask()                  # bool, default = cortex_dil
 cortex = sub.get_gray_matter_mask("cortex")        # bool
 dilated = sub.get_gray_matter_mask("cortex_dil")   # bool — same as default_bm
 soft = sub.get_gray_matter_mask("cortex_sm")       # float in [0, 1]
-ncsnr = sub.get_glmsingle_ncsnr_mask()             # bool, session-averaged signal mask
+ncsnr = sub.get_glmsingle_ncsnr_mask()             # bool, all voxels with data
 
 print("default brain mask (cortex_dil):", int(default_bm.sum()))
 print("cortex                          :", int(cortex.sum()))
 print("cortex_dil                      :", int(dilated.sum()))
 print("cortex_sm > 0                   :", int((soft > 0).sum()))
 print("cortex_sm > 0.5                 :", int((soft > 0.5).sum()))
-print("ncsnr (session-averaged signal) :", int(ncsnr.sum()))
+print("ncsnr (all voxels with data)    :", int(ncsnr.sum()))
 
 # %%
 # Any selector passed to ``get_betas`` is intersected with the default
@@ -84,9 +84,9 @@ fig.tight_layout()
 
 # %%
 # How does the noise ceiling compare across the anatomical default and
-# the data-driven NCSNR mask? The NCSNR mask is wider (~207 k) but
-# selects on reliability; the cortex_dil default is anatomy-based but
-# keeps DMN voxels with low NC.
+# the NCSNR mask? The NCSNR mask is wider (~207 k): it holds every voxel
+# with data, white matter included. For reliable voxels only, raise its
+# threshold: ``sub.get_glmsingle_ncsnr_mask(threshold=0.2)``.
 
 nc_default = sub.get_noise_ceiling(ses=1)                  # default = cortex_dil
 sub_ncsnr = AOTSubject(1, default_mask="ncsnr")

@@ -24,7 +24,7 @@ ses = data[(data.ses == 1) & ~data.is_blank]
 betas = sub.get_betas(1, space="fsLR", structure="cortex")
 
 steady = ses[ses.gaze_included & (ses.gaze_dispersion_deg < 0.2)]
-betas[steady.beta_index.astype(int)].shape  # (693, 108441)
+betas[steady.beta_index.astype(int)].shape  # (552, 108441)
 ```
 
 ## Columns
@@ -113,6 +113,11 @@ degrees is therefore the centre of the clip, which spans ±5.70 by ±4.01 degree
 `units="video"` gives positions from 0 to 1 within the clip and `units="px"`
 screen pixels.
 
+**Use valid samples only.** During a blink, or when the gaze is outside the
+display, `valid` is 0 but `x` and `y` are often still numbers. Select
+`gaze[gaze.valid == 1]`. `get_video_gaze_array` does so itself: a frame without a
+valid sample is NaN.
+
 **Row *i* belongs to viewing *i*.** The first axis of `get_video_gaze_array` is
 the same as in `get_video_betas`. A viewing without eye tracking is NaN.
 {meth}`~AOTaccess.subject.AOTSubject.get_video_gaze` returns a list in which such
@@ -123,8 +128,9 @@ a viewing is absent, so pair by `gaze.attrs["rep"]` and not by position.
 - Select `gaze_included` before using gaze. 938 of the 959 runs passed the
   quality control; the others are given too.
 - One run has no eye tracking: sub-006, session 9, run 2.
-- The recordings hold no calibration check. The median gaze of some subjects lies
-  1 to 2 degrees from the mark, which may be an error of the eye tracker. The
-  spread of gaze is safer to interpret than its position.
+- The recordings hold no calibration check. The median gaze of four subjects lies
+  1 to 2.5 degrees from the mark, farthest for sub-005 and sub-006 (2.4 and 2.5),
+  which may be an error of the eye tracker. The spread of gaze is safer to
+  interpret than its position.
 - For the published gaze filters, use `get_trial_gaze(..., apply_filters=True)`.
   The columns of the table do not have them applied.

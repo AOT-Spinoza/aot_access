@@ -401,9 +401,16 @@ def test_video_or_run_that_was_not_shown(sub):
         sub.get_run_betas(1, 11, space="fsLR")
 
 
+def test_trial_info_of_what_does_not_exist(sub):
+    for wrong, there in (({"ses": 99}, r"'ses': \[1, 2\]"), ({"ses": "fLocDur"}, r"'ses': \[1, 2\]"),
+                         ({"ses": 1, "run": 11}, r"'run': \[1, 2, .*10\]"), ({"run": 11}, "'run'")):
+        with pytest.raises(DataNotFoundError, match=there):
+            sub.trial_info(**wrong)
+
+
 def test_labels_and_numbers_from_a_table_name_the_same_trials(sub, dataset):
     raw = dataset[1][2]["fsLR"][144:216]
-    for ses, run in (("ses-02", "run-03"), ("02", "03"), (np.float64(2), np.int64(3))):
+    for ses, run in (("ses-02", "run-03"), ("02", "03"), ("2", "3"), (np.float64(2), np.int64(3))):
         np.testing.assert_array_equal(
             sub.get_run_betas(ses, run, space="fsLR", zscore=False), raw)
     # the video column has gaps and therefore holds floats
@@ -646,6 +653,17 @@ def test_real_volume_session_and_run(aot_config):
     assert index.tolist() == list(range(216, 288))
     np.testing.assert_array_equal(sub.get_run_betas(3, 4, roi="V1v", zscore=False), raw[index])
     np.testing.assert_array_equal(sub.get_run_betas(3, 4, roi="V1v"), z[index].astype(np.float32))
+
+
+@pytest.mark.cluster
+@pytest.mark.parametrize("resolution", ["2p0mm", "1p25mm"])
+def test_real_roi_mask_is_on_the_grid_of_the_betas(aot_config, resolution):
+    sub = AOTSubject(6, config=aot_config, resolution=resolution)
+    for hemi in (None, "L"):
+        stored = sub.roi.read_mask(6, "V1v", space="T1w", res=resolution, hemi=hemi)
+        mask = sub.get_roi_mask("V1v", hemi=hemi)
+        np.testing.assert_array_equal(mask, stored & sub.get_brain_mask())
+        assert mask.any()
 
 
 @pytest.mark.cluster

@@ -103,9 +103,9 @@ class AOTSubject:
                 * ``"cortex"`` — canonical FreeSurfer cortex GM, ~60 k.
                 * ``"cortex_sm"`` — smoothed soft cortex mask, thresholded
                   at 0.5 to a boolean working set.
-                * ``"ncsnr"`` — session-averaged GLMsingle noise ceiling
-                  (NCSNR-monotonic) > 0 — see
-                  :meth:`get_glmsingle_ncsnr_mask`.
+                * ``"ncsnr"`` — every voxel with betas, white matter and
+                  subcortex included: session-averaged GLMsingle noise
+                  ceiling > 0, ~200 k. See :meth:`get_glmsingle_ncsnr_mask`.
                 * ``"r2"`` — alias for ``"ncsnr"`` (kept for backward
                   intent; the underlying metric is now NCSNR-averaged-
                   across-sessions, not type-D R²).
@@ -238,19 +238,21 @@ class AOTSubject:
 
         Reads ``noiseceiling_dir-fw`` and ``noiseceiling_dir-rv`` for
         every main-task session present for this subject, averages
-        across (session × direction), and thresholds. The result is the
-        "voxels with reliable signal across most of the subject's data"
-        mask — the data-driven brain mask used when ``default_mask`` is
-        ``"ncsnr"`` (or its synonym ``"r2"``).
+        across (session × direction), and thresholds. At the default
+        threshold the result is **all voxels with data**, white matter and
+        subcortex included, whether they respond reliably or not. This is
+        the mask used when ``default_mask`` is ``"ncsnr"`` (or its synonym
+        ``"r2"``).
 
         Cached per ``threshold``. See :func:`brain.compute_ncsnr_brain_mask`
         for the underlying derivation.
 
         Parameters:
             threshold (float): inclusion threshold on the averaged value.
-                Default ``0`` — "any reliable signal at all" — selects
-                ~200 k voxels at 2 mm for a full subject. Raise (e.g.,
-                ``0.05``) for a tighter mask.
+                Raise it to select reliable voxels. Even voxels far from
+                cortex average about 0.12, so low thresholds do little: for
+                sub-001 at 2 mm, ``0`` keeps 207 k voxels, ``0.1`` still
+                190 k and ``0.2`` 4 k.
         """
         if threshold not in self._ncsnr_mask_cache:
             self._ncsnr_mask_cache[threshold] = compute_ncsnr_brain_mask(
@@ -319,8 +321,7 @@ class AOTSubject:
         """ROIs available for this subject in the ROI manifest."""
         return self.roi.rois(subject=self.sub)
 
-    def get_roi_mask(self, query, atlas="wang_2015", space="T1w",
-                     res=None, cons=None, hemi=None):
+    def get_roi_mask(self, query, atlas="wang_2015", cons=None, hemi=None):
         """A boolean 3-D mask from an ROI ``query``, restricted to the brain mask.
 
         ``query`` may be:
@@ -329,9 +330,10 @@ class AOTSubject:
         * ``"all"`` — every ROI of ``atlas`` available for the subject;
         * a list of names / ``"all"`` — returns the **union** of all matches.
 
-        ``space="T1w"`` and ``res=self.resolution`` index the subject-native
-        volume (same grid as the GLMsingle betas). ``cons=None`` takes the
-        store's default for this atlas (see
+        The mask is on the grid of this object's betas. For masks on other grids
+        use :meth:`~AOTaccess.roi_access.ROIAccess.read_mask`, for another voxel
+        size of the betas ``AOTSubject(..., resolution=...)``. ``cons=None``
+        takes the store's default for this atlas (see
         :meth:`~AOTaccess.roi_access.ROIAccess.mask_path`). ``hemi`` (``"L"``
         or ``"R"``) keeps one side; an ROI that exists on the other side only
         is then left out.
@@ -340,18 +342,17 @@ class AOTSubject:
         most of the ROI, as it does for subcortical ones; build the subject
         with ``default_mask="ncsnr"`` to keep those.
         """
-        res = res or self.resolution
         names = self._resolve_roi_query(query, atlas)
         out = None
         for name in names:
             if hemi is not None:
-                on_disk = {h: self.roi.mask_path(self.sub, name, atlas, space, res, cons, h).exists()
-                           for h in "LR"}
+                on_disk = {h: self.roi.mask_path(self.sub, name, atlas, "T1w", self.resolution,
+                                                 cons, h).exists() for h in "LR"}
                 if any(on_disk.values()) and not on_disk[normalize_hemi(hemi)]:
                     continue
             m = self.roi.read_mask(
-                self.sub, name, atlas=atlas, space=space,
-                res=res, cons=cons, hemi=hemi,
+                self.sub, name, atlas=atlas, space="T1w",
+                res=self.resolution, cons=cons, hemi=hemi,
             )
             out = m if out is None else (out | m)
         if out is None:
@@ -465,10 +466,6 @@ class AOTSubject:
         """
         rows = self.trial_info(ses=ses, run=run)
         rows = rows[~rows.is_blank].reset_index(drop=True)
-        if rows.empty:
-            raise DataNotFoundError(
-                f"No stim trials found for sub={self.sub} ses={ses} run={run}."
-            )
         where = self._select_locations(space, hemi, structure, roi, mask, atlas)
         if space != "T1w" or not zscore:
             return self._read_trials(space, ses, where, rows.beta_index, zscore)
@@ -621,15 +618,16 @@ class AOTSubject:
         """
         return self.eyetracking.read_video_gaze(self.sub, video, direction=direction, **kwargs)
 
-    def get_video_gaze_array(self, video, direction="fw", *, sampling="frame", units="deg"):
+    def get_video_gaze_array(self, video, direction="fw", *, units="deg"):
         """Gaze resampled to the video frame grid, shape ``(2, 60, 2)``.
 
         Row ``i`` belongs to row ``i`` of :meth:`get_video_betas`; a viewing
         without gaze is NaN. Each frame holds the median gaze position of its
-        samples, on the same 60-frame axis as per-frame video features.
+        valid samples, on the same 60-frame axis as per-frame video features; a
+        frame without a valid sample, as during a blink, is NaN.
         """
         return self.eyetracking.read_video_gaze_array(
-            self.sub, video, direction=direction, sampling=sampling, units=units)
+            self.sub, video, direction=direction, units=units)
 
     def has_eye_tracking(self):
         """``True`` if the eye-tracking derivative covers this subject."""
@@ -666,12 +664,20 @@ class AOTSubject:
         return self._trial_table.copy()
 
     def trial_info(self, ses=None, run=None):
-        """The rows of ``trial_table`` for one session and/or run."""
+        """The rows of ``trial_table`` for one session and/or run.
+
+        Raises DataNotFoundError when there is no such session or run.
+        """
         t = self.trial_table()
-        if ses is not None:
-            t = t[t.ses.map(fmt_ses) == fmt_ses(ses)]
-        if run is not None:
-            t = t[t.run.map(fmt_run) == fmt_run(run)]
+        for name, value, fmt in (("ses", ses, fmt_ses), ("run", run, fmt_run)):
+            if value is None:
+                continue
+            rows = t[t[name].map(fmt) == fmt(value)]
+            if rows.empty:
+                raise DataNotFoundError(
+                    f"No main-task trials of sub={self.sub} with ses={ses}, run={run}; "
+                    f"values of {name!r}: {t[name].unique().tolist()}")
+            t = rows
         return t.reset_index(drop=True)
 
     def _build_trial_table(self):

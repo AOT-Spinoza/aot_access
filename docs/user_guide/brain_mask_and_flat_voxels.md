@@ -32,11 +32,13 @@ The three cortex masks have **no subcortical voxels**. For the amygdala or the
 thalamus use `default_mask="ncsnr"`, or `space="fsLR"`.
 
 The `ncsnr` mask averages the noise-ceiling maps of all sessions and both
-directions. A higher cutoff is available without changing the working set, for
-instance to compare the two:
+directions. Above 0 means every voxel with data, whether it responds reliably or
+not. To select reliable voxels, use a higher threshold. Even voxels far from
+cortex average about 0.12, so low thresholds remove little:
 
 ```python
-signal = sub.get_glmsingle_ncsnr_mask(threshold=0.05)
+sub.get_glmsingle_ncsnr_mask(threshold=0.1).sum()     # 190483
+sub.get_glmsingle_ncsnr_mask(threshold=0.2).sum()     # 4264
 ```
 
 {func}`~AOTaccess.brain.compute_brain_mask` makes the same masks without an

@@ -218,9 +218,10 @@ def test_missing_files_name_the_path(loc):
 
 
 def test_cifti_path_needs_a_run_only_for_single_runs(loc):
-    assert loc.cifti_path("prf", 1, "psc", run=2).name.startswith(
-        "sub-001_ses-pRF_task-pRF_rec-nordicstc_run-02_"
-    )
+    for run in (2, "2", "run-02", 2.0):
+        assert loc.cifti_path("prf", 1, "psc", run=run).name.startswith(
+            "sub-001_ses-pRF_task-pRF_rec-nordicstc_run-02_"
+        )
     with pytest.raises(ValueError, match="run number"):
         loc.cifti_path("prf", 1, "psc")
     with pytest.raises(ValueError, match="run number"):

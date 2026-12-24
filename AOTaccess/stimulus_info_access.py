@@ -9,6 +9,7 @@ import json
 
 from AOTaccess.config import Config
 from AOTaccess.errors import DataNotFoundError, require
+from AOTaccess.naming import fmt_video
 
 # NOTE: `torch` is imported lazily inside the `_temp_*` methods that need it,
 # so the rest of the API stays importable without that heavy dependency.
@@ -188,8 +189,10 @@ class StimuliInfoAccess:
             highest_freq (int): 16 or 32 — legacy bank selector, ignored when
                 ``bank`` is given.
             bank (str | None): ``"display"``, ``"source_32hz"``,
-                ``"source_16hz"``, or a deprecated alias. ``None`` keeps the
-                historical behaviour and warns.
+                ``"source_16hz"``, or a deprecated alias. ``None`` gives the
+                display bank, or the source bank of ``highest_freq`` if that
+                is given. Features of reversed clips read with the defaults
+                are in ``"source_16hz"``, so ask for that bank here.
         """
         canonical = self.resolve_motion_energy_bank(bank=bank,
                                                     highest_freq=highest_freq,
@@ -245,7 +248,7 @@ class StimuliInfoAccess:
         Returns:
             pathlib.Path: Path to the video file.
         """
-        return self.video_dir / f"{video_id:04d}_{direction}.mp4"
+        return self.video_dir / f"{fmt_video(video_id)}_{direction}.mp4"
     
     def get_picture_path(self, video_id: int, direction: str = "fw"):
         """
@@ -258,7 +261,7 @@ class StimuliInfoAccess:
         Returns:
             pathlib.Path: Path to the picture file.
         """
-        return self.picture_dir / f"{video_id:04d}_{direction}.png"
+        return self.picture_dir / f"{fmt_video(video_id)}_{direction}.png"
 
 
     def get_video_annotation_dir(self, video_id, direction="fw"):
@@ -272,7 +275,7 @@ class StimuliInfoAccess:
         Returns:
             pathlib.Path: Path to the video annotation directory.
         """
-        return self.video_annotation_dir / f"{video_id:04d}_{direction}.mp4"
+        return self.video_annotation_dir / f"{fmt_video(video_id)}_{direction}.mp4"
     
     def read_qwen_description(self, video_id: int, direction: str = "fw"):
         """
@@ -289,7 +292,7 @@ class StimuliInfoAccess:
         filepath = (
             video_annotation_dir
             / "qwen_description"
-            / f"{video_id:04d}_{direction}.txt"
+            / f"{fmt_video(video_id)}_{direction}.txt"
         )
         require(filepath, f"Qwen description (video={video_id}, direction={direction!r})")
         with open(filepath, "r") as f:
@@ -310,7 +313,7 @@ class StimuliInfoAccess:
         filepath = (
             video_annotation_dir
             / "qwen_embedding"
-            / f"{video_id:04d}_{direction}_embedding.json"
+            / f"{fmt_video(video_id)}_{direction}_embedding.json"
         )
         require(filepath, f"Qwen embedding (video={video_id}, direction={direction!r})")
         with open(filepath, "r") as f:
@@ -334,7 +337,7 @@ class StimuliInfoAccess:
         filepath = (
             video_annotation_dir
             / "sbert_embeddings"
-            / f"{video_id:04d}_{direction}.npy"
+            / f"{fmt_video(video_id)}_{direction}.npy"
         )
         require(filepath, f"SBERT embedding (video={video_id}, direction={direction!r})")
         return np.load(filepath)
@@ -353,7 +356,7 @@ class StimuliInfoAccess:
         temp_root_dir = Path(
             "/research/FGB-CognitivePsychology-Knapen/shared/2024/visual/AOT/derivatives/DLoutputs/sbert_all-mpnet-base-v2/pca_embeddings"
         )
-        temp_file = temp_root_dir / f"{video_id:04d}_{direction}.npy"
+        temp_file = temp_root_dir / f"{fmt_video(video_id)}_{direction}.npy"
         return np.load(temp_file)
 
     def _temp_read_sbert_embeddings_SAE(self, video_id: int, direction: str = "fw"):
@@ -370,7 +373,7 @@ class StimuliInfoAccess:
         temp_root_dir = Path(
             "/research/FGB-CognitivePsychology-Knapen/shared/2024/visual/AOT/derivatives/DLoutputs/sbert_all-mpnet-base-v2/sae_embeddings"
         )
-        temp_file = temp_root_dir / f"{video_id:04d}_{direction}.npy"
+        temp_file = temp_root_dir / f"{fmt_video(video_id)}_{direction}.npy"
         return np.load(temp_file)
 
     # ------------------------------------------------------------------
@@ -509,7 +512,7 @@ class StimuliInfoAccess:
                                                     highest_freq=highest_freq,
                                                     direction=direction)
         return (self._motion_energy_bank_dir(video_id, direction, canonical)
-                / f"{video_id:04d}_{direction}.h5")
+                / f"{fmt_video(video_id)}_{direction}.h5")
 
     def _motion_energy_npy_path(
         self, video_id: int, direction: str, highest_freq=None,
@@ -520,7 +523,7 @@ class StimuliInfoAccess:
                                                    highest_freq=highest_freq,
                                                    direction=direction)
         return (self._motion_energy_bank_dir(video_id, direction, canonical)
-                / f"{video_id:04d}_{direction}.npy")
+                / f"{fmt_video(video_id)}_{direction}.npy")
 
     def read_motion_energy_features(
         self,
@@ -545,9 +548,12 @@ class StimuliInfoAccess:
             ``"source_32hz"`` / ``"source_16hz"``
                 legacy features on the source video frame (11845 / 2530
                 channels, physically anisotropic). Kept for compatibility.
-            ``None``
-                historical behaviour: the legacy bank picked by
-                ``highest_freq``; emits a :class:`DeprecationWarning`.
+            ``None`` (default)
+                ``"display"`` for ``fw``, but ``"source_16hz"`` for ``rv``, with
+                a :class:`DeprecationWarning`. Forward and reversed clips then
+                have different features: to compare them, pass
+                ``bank="source_16hz"`` for both. ``highest_freq=16`` or ``32``
+                picks that source bank instead, also with a warning.
 
         Reads the HDF5 ``/motion_energy`` dataset when present and falls back
         to the legacy ``.npy`` for the source banks only.
@@ -690,14 +696,14 @@ class StimuliInfoAccess:
             numpy.ndarray: VAE latent array.
         """
         temp_root_dir = Path("/projects/prjs1914/output/vae_latent_540p")
-        sample_name = f"{video_id:04d}_{direction}_16by9_960x544_crop_540p"
+        sample_name = f"{fmt_video(video_id)}_{direction}_16by9_960x544_crop_540p"
         temp_file = temp_root_dir / sample_name / f"{sample_name}_latent.pt"
         return self._temp_load_vae_latent(temp_file, kind="VAE")
 
     def _temp_read_VAE_latents_flattened(self, video_id: int, direction: str = "fw"):
         #example file : /projects/prjs1914/output/vae_latent_540p_flattened/0001_fw_16by9_960x544_crop_540p/0001_fw_16by9_960x544_crop_540p_latent_flattened.pt
         temp_root_dir = Path("/projects/prjs1914/output/vae_latent_540p_flattened")
-        sample_name = f"{video_id:04d}_{direction}_16by9_960x544_crop_540p"
+        sample_name = f"{fmt_video(video_id)}_{direction}_16by9_960x544_crop_540p"
         temp_file = temp_root_dir / sample_name / f"{sample_name}_latent_flattened.pt"
         return self._temp_load_vae_latent(temp_file, kind="flattened VAE")
 
@@ -713,7 +719,7 @@ class StimuliInfoAccess:
             numpy.ndarray: Time-averaged latent array.
         """
         temp_root_dir = Path("/projects/prjs1914/output/vae_latent_540p_time_averaged")
-        sample_name = f"{video_id:04d}_{direction}_16by9_960x544_crop_540p"
+        sample_name = f"{fmt_video(video_id)}_{direction}_16by9_960x544_crop_540p"
         temp_file = temp_root_dir / sample_name / f"{sample_name}_latent.pt"
         return self._temp_load_vae_latent(temp_file, kind="time-averaged VAE")
 
@@ -730,7 +736,7 @@ class StimuliInfoAccess:
         """
         #example : "/projects/prjs1914/output/vae_latent_540p_time_averaged_flattened/0001_fw_16by9_960x544_crop_540p/0001_fw_16by9_960x544_crop_540p_latent_time_averaged_flattened.pt"
         temp_root_dir = Path("/projects/prjs1914/output/vae_latent_540p_time_averaged_flattened")
-        sample_name = f"{video_id:04d}_{direction}_16by9_960x544_crop_540p"
+        sample_name = f"{fmt_video(video_id)}_{direction}_16by9_960x544_crop_540p"
         temp_file = temp_root_dir / sample_name / f"{sample_name}_latent_time_averaged_flattened.pt"
         return self._temp_load_vae_latent(temp_file, kind="time-averaged flattened VAE")
 
@@ -750,7 +756,7 @@ class StimuliInfoAccess:
         temp_root_dir = Path(
             "/projects/prjs1914/output/SD3p5VAE_latent_540p_time_averaged_flattened"
         )
-        sample_name = f"{video_id:04d}_{direction}_16by9_960x544_crop_540p"
+        sample_name = f"{fmt_video(video_id)}_{direction}_16by9_960x544_crop_540p"
         temp_file = (
             temp_root_dir
             / sample_name
@@ -776,7 +782,7 @@ class StimuliInfoAccess:
         temp_root_dir = Path(
             "/projects/prjs1914/output/LaVIT_540p_motion_pre_quant_latent_flattened"
         )
-        sample_name = f"{video_id:04d}_{direction}_16by9_960x544_crop_540p"
+        sample_name = f"{fmt_video(video_id)}_{direction}_16by9_960x544_crop_540p"
         temp_file = (
             temp_root_dir
             / sample_name
@@ -840,7 +846,7 @@ class StimuliInfoAccess:
     def _temp_read_hunyuan_MLLM_latents(self, video_id: int, direction: str = "fw"):
         # example file: /projects/prjs1914/output/hunyuan_text_embeddings/0001_fw/text_encoder_artifacts.pt
         temp_root_dir = Path("/projects/prjs1914/output/hunyuan_text_embeddings")
-        sample_name = f"{video_id:04d}_{direction}"
+        sample_name = f"{fmt_video(video_id)}_{direction}"
         artifact_file = temp_root_dir / sample_name / "text_encoder_artifacts.pt"
         payload = self._temp_load_hunyuan_text_encoder_artifacts(artifact_file)
         return self._temp_extract_hunyuan_prompt_embeds(
@@ -849,7 +855,7 @@ class StimuliInfoAccess:
 
     def _temp_read_hunyuan_CLIP_latents(self, video_id: int, direction: str = "fw"):
         temp_root_dir = Path("/projects/prjs1914/output/hunyuan_text_embeddings")
-        sample_name = f"{video_id:04d}_{direction}"
+        sample_name = f"{fmt_video(video_id)}_{direction}"
         artifact_file = temp_root_dir / sample_name / "text_encoder_artifacts.pt"
         payload = self._temp_load_hunyuan_text_encoder_artifacts(artifact_file)
         return self._temp_extract_hunyuan_prompt_embeds(
@@ -866,7 +872,7 @@ class StimuliInfoAccess:
         model = folder.split("/")[1]
         path = (
             self.get_video_annotation_dir(video_id, direction)
-            / folder / f"{video_id:04d}_{direction}_{model}.hdf5"
+            / folder / f"{fmt_video(video_id)}_{direction}_{model}.hdf5"
         )
         if path.with_suffix(".txt").exists():
             return {}
@@ -896,7 +902,7 @@ class StimuliInfoAccess:
         filepath = (
             self.get_video_annotation_dir(video_id, direction)
             / "semantic_segmentation/FCN_ResNet101"
-            / f"{video_id:04d}_{direction}_FCN_ResNet101.hdf5"
+            / f"{fmt_video(video_id)}_{direction}_FCN_ResNet101.hdf5"
         )
         require(filepath, f"Semantic segmentation (video={video_id}, direction={direction!r})")
         with h5py.File(filepath, "r") as f:
@@ -936,7 +942,7 @@ class StimuliInfoAccess:
         filepath = (
             video_annotation_dir
             / "action_classification/X3D"
-            / f"{video_id:04d}_{direction}.mp4_X3D.csv"
+            / f"{fmt_video(video_id)}_{direction}.mp4_X3D.csv"
         )
         require(filepath, f"Action classification (video={video_id}, direction={direction!r})")
         # read csv file
@@ -960,7 +966,7 @@ class StimuliInfoAccess:
         filepath = (
             video_annotation_dir
             / "captioning/GIT"
-            / f"{video_id:04d}_{direction}.mp4_GIT.csv"
+            / f"{fmt_video(video_id)}_{direction}.mp4_GIT.csv"
         )
         require(filepath, f"Captions (video={video_id}, direction={direction!r})")
         # read csv file
@@ -983,7 +989,7 @@ class StimuliInfoAccess:
         filepath = (
             self.get_video_annotation_dir(video_id, direction)
             / "depth_estimation/MiDaS"
-            / f"{video_id:04d}_{direction}.mp4_MiDaS.hdf5"
+            / f"{fmt_video(video_id)}_{direction}.mp4_MiDaS.hdf5"
         )
         require(filepath, f"Depth estimation (video={video_id}, direction={direction!r})")
         with h5py.File(filepath, "r") as f:

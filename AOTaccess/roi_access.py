@@ -457,7 +457,8 @@ class ROIAccess:
         supply the template's ``{...}`` placeholders and are validated against
         the template's declared parameter list. ``sub`` may be an int or a
         'sub-XXX' string and is normalised to the bare token; ``hemi`` may be
-        'L'/'R' or 'lh'/'rh'.
+        'L'/'R' or 'lh'/'rh'. An atlas that the manifest does not list raises
+        ValueError.
         """
         templates = self.manifest["path_templates"]
         if template_key not in templates:
@@ -479,6 +480,8 @@ class ROIAccess:
                 f"Template '{template_key}' expects parameters {sorted(required)}; "
                 f"missing={sorted(missing)}, unexpected={sorted(unexpected)}."
             )
+        if "atlas" in params:
+            self.atlas_info(params["atlas"])  # raises when unknown
         return self.roi_dir / spec["template"].format(**params)
 
     # ------------------------------------------------------------------

@@ -39,13 +39,13 @@ import pandas as pd
 from AOTaccess.config import Config
 from AOTaccess.errors import DataNotFoundError
 from AOTaccess.grayordinates import Grayordinates
-from AOTaccess.naming import fmt_sub
+from AOTaccess.naming import fmt_run, fmt_sub
 
 # File name endings in localizers/cifti, by their `desc` entity
 _CIFTI_SUFFIXES = {
     "betas": "space-fsLR_den-170k_desc-betas_bold.dscalar.nii",
     "conditionmeans": "space-fsLR_den-170k_desc-conditionmeans_bold.dscalar.nii",
-    "psc": "rec-nordicstc_run-{run:02d}_space-fsLR_den-170k_desc-psc_bold.dtseries.nii",
+    "psc": "rec-nordicstc_run-{run}_space-fsLR_den-170k_desc-psc_bold.dtseries.nii",
     "medianpsc": "rec-nordicstc_space-fsLR_den-170k_desc-medianpsc_bold.dtseries.nii",
 }
 
@@ -196,9 +196,22 @@ class LocalizerAccess:
         """Path to a localizer result map.
 
         Free parameters (model, resolution, ...) default to the manifest's
-        ``defaults`` and may be overridden via keyword arguments.
+        ``defaults`` and may be overridden via keyword arguments. A name that
+        this localizer does not know raises ValueError; one that it knows but
+        this map does not have, such as ``model`` for a noise ceiling, has no
+        effect.
         """
         manifest = self.manifest(localizer)
+        templates = manifest.get("path_templates", {})
+        known = set(manifest.get("defaults", {})).union(
+            *(spec["parameters"] for spec in templates.values())
+        ) - {"sub", "map"}
+        unknown = sorted(set(params) - known)
+        if unknown:
+            raise ValueError(
+                f"Localizer '{localizer}' has no parameter {unknown}. "
+                f"Available: {sorted(known)}"
+            )
         info = manifest.get("maps", {}).get(map)
         if info is None:
             raise ValueError(
@@ -213,7 +226,7 @@ class LocalizerAccess:
                     f"model '{merged['model']}'; available: {info['models']}."
                 )
         template_key = info.get("template", "default")
-        spec = manifest.get("path_templates", {}).get(template_key)
+        spec = templates.get(template_key)
         if spec is None:
             raise KeyError(
                 f"Map '{map}' of localizer '{localizer}' references unknown "
@@ -256,7 +269,7 @@ class LocalizerAccess:
         sub = f"sub-{fmt_sub(sub)}"
         suffix = _CIFTI_SUFFIXES[desc]
         if run is not None:
-            suffix = suffix.format(run=int(run))
+            suffix = suffix.format(run=fmt_run(run))
         return (
             self.localizers_dir / "cifti" / sub / session / "func"
             / f"{sub}_{session}_task-{task}_{suffix}"

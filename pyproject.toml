@@ -23,7 +23,7 @@ classifiers = [
     'Operating System :: MacOS',
 ]
 
-# requires-python = ">=3.7, <3.12"
+requires-python = ">=3.9"
 dependencies = [
     "matplotlib",
     "pandas",
@@ -55,7 +55,7 @@ aot-release = "AOTaccess.release.cli:main"
 
 [tool.setuptools]
 packages = ["AOTaccess", "AOTaccess.release"]
-package-data = { AOTaccess = ['settings.yml', 'temp/*.ipynb'], "AOTaccess.release" = ['rules.yml'] }
+package-data = { AOTaccess = ['settings.yml'], "AOTaccess.release" = ['rules.yml'] }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -12,7 +12,7 @@ from AOTaccess.subject import AOTSubject
 sub = AOTSubject(1)                          # 2 mm volumes, final GLMsingle model
 sub = AOTSubject("sub-001", resolution="1p25mm")
 
-sub = AOTSubject(1, default_mask="ncsnr")    # voxels with a reliable signal
+sub = AOTSubject(1, default_mask="ncsnr")    # all voxels with data, also outside cortex
 sub = AOTSubject(1, default_mask="cortex")   # cortex, not dilated
 ```
 

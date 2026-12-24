@@ -46,7 +46,7 @@ import numpy as np
 
 from AOTaccess.config import Config
 from AOTaccess.errors import DataNotFoundError
-from AOTaccess.naming import fmt_sub
+from AOTaccess.naming import fmt_run, fmt_ses, fmt_sub
 
 #: Columns in the HDF5 ``samples`` group.
 SAMPLE_COLUMNS = (
@@ -130,14 +130,14 @@ class EyetrackingAccess:
     def runs(self, sub, ses):
         """Runs with eye-tracking data for one session."""
         index = self.read_trial_index()
-        rows = index[(index["sub"] == _number(sub)) & (index["ses"] == int(ses))]
+        rows = index[(index["sub"] == _number(sub)) & (index["ses"] == int(fmt_ses(ses)))]
         return sorted(int(r) for r in rows["run"].unique())
 
     def trials(self, sub, ses, run):
         """The rows of :meth:`read_trial_index` that belong to one run."""
         index = self.read_trial_index()
-        rows = index[(index["sub"] == _number(sub)) & (index["ses"] == int(ses))
-                     & (index["run"] == int(run))]
+        rows = index[(index["sub"] == _number(sub)) & (index["ses"] == int(fmt_ses(ses)))
+                     & (index["run"] == int(fmt_run(run)))]
         if rows.empty:
             raise DataNotFoundError(f"No eye-tracking trials for sub={sub} ses={ses} run={run}")
         return rows.reset_index(drop=True)
@@ -146,8 +146,8 @@ class EyetrackingAccess:
     # per-run files
     # ------------------------------------------------------------------
     def _path(self, kind, sub, ses, run, task="AOT"):
-        stem = f"sub-{_number(sub):03d}_ses-{int(ses):02d}_task-{task}_run-{int(run):02d}"
-        folder = self.root / f"sub-{_number(sub):03d}" / f"ses-{int(ses):02d}"
+        stem = f"sub-{fmt_sub(sub)}_ses-{fmt_ses(ses)}_task-{task}_run-{fmt_run(run)}"
+        folder = self.root / f"sub-{fmt_sub(sub)}" / f"ses-{fmt_ses(ses)}"
         names = {"samples": f"{stem}_desc-samples_eyetrack.h5",
                  "events": f"{stem}_desc-events_eyetrack.tsv",
                  "qc": f"{stem}_desc-qc_eyetrack.json"}
@@ -212,6 +212,9 @@ class EyetrackingAccess:
                 same samples are dropped whatever ``units`` is.
 
         Blank trials have a movie phase too: 2.5 s in which no movie was drawn.
+
+        All samples are returned. Where ``valid`` is 0 (a blink, or gaze outside
+        the display) ``x`` and ``y`` are often still finite: leave those out.
         """
         if phase not in PHASES:
             raise ValueError(f"phase must be one of {sorted(PHASES)}")
@@ -254,8 +257,12 @@ class EyetrackingAccess:
         subset.insert(0, "t", t[window])
         subset = subset.rename(columns={x_name: "x", y_name: "y"})
         columns = tuple(columns) if columns is not None else DEFAULT_COLUMNS
-        keep = [c for c in columns if c in subset.columns]
-        return subset[keep].reset_index(drop=True)
+        unknown = [c for c in columns if c not in subset.columns]
+        if unknown:
+            raise ValueError(
+                f"Unknown gaze columns {unknown}; available: {list(subset.columns)}. "
+                f"read_samples has more, for a whole run.")
+        return subset[list(columns)].reset_index(drop=True)
 
     def read_video_gaze(self, sub, video, direction="fw", **kwargs):
         """Gaze for every viewing of one (video, direction) by one subject.
@@ -281,23 +288,24 @@ class EyetrackingAccess:
             out.append(gaze)
         return out
 
-    def read_video_gaze_array(self, sub, video, direction="fw", *, sampling="frame",
-                              frames=60, units="deg"):
+    def read_video_gaze_array(self, sub, video, direction="fw", *, frames=60, units="deg"):
         """Gaze resampled to the video frame grid: ``(2, frames, 2)``.
 
         Row ``i`` is the showing with ``rep`` ``i``; one without eye tracking is
         NaN (see :meth:`read_video_gaze`).
 
-        Each frame is summarised by the median gaze position of its samples, which
-        puts gaze on the same axis as per-frame video features.
+        Each frame is summarised by the median gaze position of its valid samples,
+        which puts gaze on the same axis as per-frame video features. A frame
+        without a valid sample, as during a blink, is NaN.
         """
         out = np.full((2, frames, 2), np.nan)
-        for frame in self.read_video_gaze(sub, video, direction,
-                                          columns=("t", "frame", "x", "y"), units=units):
+        for gaze in self.read_video_gaze(sub, video, direction,
+                                         columns=("frame", "x", "y", "valid"), units=units):
+            valid = gaze[gaze["valid"] == 1]
             for index in range(frames):
-                block = frame[frame["frame"] == index]
+                block = valid[valid["frame"] == index]
                 if len(block):
-                    out[frame.attrs["rep"], index] = (block["x"].median(), block["y"].median())
+                    out[gaze.attrs["rep"], index] = (block["x"].median(), block["y"].median())
         return out
 
 

@@ -529,7 +529,7 @@ class GLMSingleAccess:
         ``task`` is the localizer subdirectory ('Dur' or 'fLoc'; the fw/rv
         siblings hold the per-video main-task betas). ``condition`` is the
         verbatim desc prefix as returned by :meth:`list_conditions`, e.g.
-        'cond-02_frames-3_' (Dur) or 'adult_adult_vid_01_' (fLoc). Only
+        ``'cond-02_frames-3_'`` (Dur) or ``'adult_adult_vid_01_'`` (fLoc). Only
         z-scored betas are produced for these condition stores.
         """
         model_entity = MODEL_ENTITY_MAP.get(glmtype, glmtype)
