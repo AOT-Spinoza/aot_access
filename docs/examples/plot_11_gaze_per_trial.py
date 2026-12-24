@@ -20,9 +20,12 @@ from AOTaccess.aot_access import AOTAccess
 ###############################################################################
 # One subject, one trial
 # ---------------------------------------------------------------------------
-# ``trial`` is the ``trial_nr`` of the raw ``events.tsv`` (also the ``trial_nr``
-# column of ``AOTSubject.trial_table``). ``phase="movie"`` returns the 2.5 s of
-# clip presentation; ``phase="fix_pre"`` returns the fixation period before it.
+# ``trial`` is the ``trial_nr`` of the raw ``events.tsv``, also the ``trial_nr``
+# column of ``AOTSubject.trial_table``. It counts from 2. (The column named
+# ``trial`` counts the events of a run from 0; do not use it here.)
+# ``phase="movie"`` returns the 2.5 s of clip presentation; ``phase="fix_pre"``
+# returns the fixation period before it. Positions are in degrees from the
+# fixation mark, y upwards.
 
 access = AOTAccess()
 subject = access.subject(3)
@@ -32,22 +35,30 @@ print(gaze.head())
 print(f"{len(gaze)} samples, {gaze.t.min():.2f}-{gaze.t.max():.2f} s")
 
 ###############################################################################
-# The same clip, both presentations
+# The same clip, both viewings
 # ---------------------------------------------------------------------------
-# A clip is shown twice per subject. ``get_video_gaze`` returns one DataFrame per
-# repetition, in the same order as the two timepoints of ``get_video_betas``.
+# A video is shown twice in each direction. ``get_video_gaze`` returns one DataFrame
+# per viewing that has eye tracking. A few viewings have none, so pair gaze and
+# betas by ``attrs["rep"]`` and not by the position in the list.
 
 viewings = subject.get_video_gaze(video=649, direction="fw")
-print(f"{len(viewings)} viewings, {[len(v) for v in viewings]} samples")
+betas = subject.get_video_betas(video=649, direction="fw", roi="V1v")
+for v in viewings:
+    where = v.attrs
+    print(f"viewing {where['rep']}: ses {where['ses']}, run {where['run']}, "
+          f"trial_nr {where['trial_nr']}, {len(v)} samples, "
+          f"mean V1v response {betas[where['rep']].mean():.2f}")
 
 ###############################################################################
 # Gaze on the video frame grid
 # ---------------------------------------------------------------------------
 # For relating gaze to per-frame video features, resample to the 60 frames of the
-# clip (median gaze position per frame):
+# clip (median gaze position per frame). The shape is always (2, 60, 2), and row
+# *i* is viewing *i*, as in ``get_video_betas``. A viewing without eye tracking is
+# NaN.
 
 by_frame = subject.get_video_gaze_array(video=649, direction="fw")
-print(f"frame-aligned gaze: {by_frame.shape} (repetitions x frames x [x, y] deg)")
+print(f"frame-aligned gaze: {by_frame.shape} (viewings x frames x [x, y] deg)")
 
 ###############################################################################
 # Which trials have eye tracking, and how good is it
@@ -63,7 +74,7 @@ print(mine[["ses", "run", "valid_frac", "align_median_ms", "included"]].head())
 # Dispersion instead of accuracy
 # ---------------------------------------------------------------------------
 # The EDFs contain no calibration or validation events, so absolute fixation
-# accuracy cannot be recovered. Report dispersion relative to the run's own median:
+# accuracy cannot be recovered. Report the spread of gaze instead:
 
 dispersion = np.sqrt(np.nanvar(gaze.x) + np.nanvar(gaze.y))
 print(f"gaze dispersion during the clip: {dispersion:.3f} deg")

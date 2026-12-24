@@ -1,128 +1,120 @@
 # Folder structure
 
-The canonical layout under `derivatives/`. All filenames follow the BIDS
-conventions described in {doc}`../user_guide/naming_conventions`.
+What lies where under the dataset root. `NN` stands for a session or run, `RES`
+for `2p0mm` or `1p25mm`. File names are explained in
+{doc}`../user_guide/naming_conventions`.
+
+## `bids/aot/` — raw data
+
+```text
+sub-XXX/
+  ses-01 ... ses-12/       # main task
+    func/                  # BOLD, *_events.tsv, eye tracking, physiology
+    fmap/, anat/           # field maps; in-plane anatomy
+    beh/                   # memory task
+  ses-pRF/, ses-fLocDur/   # localizer sessions
+  ses-3Tanat/, ses-AOTanat/   # anatomy at 3T and at 7T
+```
 
 ## `derivatives/aot_prep/` — preprocessed BOLD
 
 ```text
 sub-XXX/ses-NN/
-  func/
-    sub-XXX_ses-NN_task-AOT_rec-nordicstc_run-NN_part-mag_bold_space-T1w_res-{1p25mm,2p0mm}.nii.gz
-  qa/         # quality-control products
-  fmap/       # field-map derivatives
-  anat/       # session anatomy
+  func/  sub-XXX_ses-NN_task-AOT_rec-nordicstc_run-NN_part-mag_bold_space-T1w_res-RES.nii.gz
+  anat/  # in-plane anatomy of the session
 ```
 
-## `derivatives/glmsingle/` — single-trial GLMs
-
-Two stores in parallel:
+## `derivatives/glmsingle/` — single-trial responses
 
 ```text
-per_session/sub-XXX/ses-NN/space-T1w_res-XpXmm/
-  sub-XXX_ses-NN_space-T1w_res-XpXmm_model-{TYPEA,TYPEB,TYPEC,TYPED}_desc-{betasmd,betasmdzscore,R2,meanvol,noiseceiling_dir-fw,noiseceiling_dir-rv,...}.nii.gz
-
-per_video/sub-XXX/space-T1w_res-XpXmm/{fw,rv}/
-  sub-XXX_space-T1w_res-XpXmm_model-TYPED_desc-NNNNbetaszscore.nii.gz   # shape (2, X, Y, Z) — two repetitions
+per_session/                                    # volumes, one file per session
+  design/design_sub_01_ses_01_run_01.npy        # what GLMsingle was given
+  sub-XXX/ses-NN/space-T1w_res-RES/
+    sub-XXX_ses-NN_space-T1w_res-RES_model-TYPE{A,B,C,D}_desc-{betasmd,R2,noiseceiling_dir-fw,...}.nii.gz
+per_video/sub-XXX/space-T1w_res-RES/            # volumes, one file per video; z-scored
+  {fw,rv}/  sub-XXX_space-T1w_res-RES_model-TYPED_desc-0001betaszscore.nii.gz
+  {fLoc,Dur}/, condition_map.tsv                # conditions of ses-fLocDur
+surface/fsnative_*/sub-XXX/ses-NN/              # fsnative
+  {lh,rh}.betas.mgh, trials.tsv, manifest.json
+cifti/sub-XXX/ses-NN/func/                      # fsLR
+  sub-XXX_ses-NN_task-AOT_space-fsLR_den-170k_desc-betas_bold.dscalar.nii
+  sub-XXX_ses-NN_task-AOT_desc-betas_trials.tsv
 ```
 
-## `derivatives/roi/` — ROI library (manifest-driven)
+## `derivatives/localizers/` — mapping experiments
 
 ```text
-MANIFEST.yaml
-
-sub-XXX/
-  space-T1w/atlas-NAME/res-XpXmm/cons-LEVEL/
-    sub-XXX_[hemi-L_]space-T1w_atlas-NAME_res-XpXmm_[label-ROI_]cons-LEVEL_{mask,dseg}.nii.gz
-  space-MNI/atlas-NAME/res-XpXmm/cons-LEVEL/
-    sub-XXX_[hemi-L_]space-MNI_atlas-NAME_res-XpXmm_[label-ROI_]cons-LEVEL_{mask,dseg}.nii.gz
-  space-fsnative/atlas-NAME/
-    labels/sub-XXX_hemi-L_space-fsnative_atlas-NAME_label-ROI.label.gii
-    annot/sub-XXX_hemi-L_space-fsnative_atlas-NAME.annot
-
-group/
-  space-MNI/atlas-NAME/res-XpXmm/cons-LEVEL/
-    group_hemi-L_space-MNI_atlas-NAME_res-XpXmm_label-ROI_cons-LEVEL_desc-{prob_probseg,majority_mask}.nii.gz
-  space-fsaverage/atlas-NAME/
-    group_hemi-L_space-fsaverage_atlas-NAME_label-ROI_desc-prob.func.gii
-    group_hemi-L_space-fsaverage_atlas-NAME_mpm.annot
-  space-fsLR/atlas-NAME/
-    group_space-fsLR_den-{32k,170k}_atlas-NAME_dlabel.nii
-```
-
-Every path is resolved through `MANIFEST.yaml`'s `path_templates`; the
-access layer never hard-codes any of these strings.
-
-## `derivatives/localizers/` — auxiliary functional-mapping outputs
-
-```text
-<localizer>/
+{floc,time}/
+  manifest.yaml, README.md
+  sub-XXX/design/*_trials.tsv
+  sub-XXX/space-T1w/res-RES/{statmaps,betaseries,masks}/     # time also: reliability/
+prf/
   manifest.yaml
-  sub-XXX/<localizer-specific subdirs>/
-    sub-XXX_ses-<...>_..._space-T1w_res-XpXmm_..._<map>.nii.gz
+  sub-XXX/design/
+  sub-XXX/space-T1w/res-RES/
+    fits/{parameter_volumes,parameter_tables,predictions,residuals}/
+    noise_ceiling/, preprocessing/{psc,filtered,summaries}/
+cifti/sub-XXX/{ses-fLocDur,ses-pRF}/func/                    # fsLR, all three localizers
 ```
 
-Current: `prf/`. Planned: `fLOC/`, `time/`.
-
-## `derivatives/stimuli/` — stimulus + annotation assets
+## `derivatives/roi/` — ROI library
 
 ```text
-rescaled_final/NNNN_{fw,rv}.mp4              # videos
-pictures/NNNN_{fw,rv}.png                    # static frames
-
-annotations/NNNN_{fw,rv}.mp4/
-  action_classification/X3D/...csv
-  action_detection/slowfast_r50_detection/...{hdf5,mp4}
-  behavior/online_behavior.yaml                 # this render's online judgments: summary + responses[] (one per rater)
-  behavior_sdt/behavior_sdt.yaml                # SDT decomposition: render block, per-source d'/c block (identical fw/rv), corpus_context
-  captioning/GIT/...csv
-  depth_estimation/MiDaS/...{hdf5,mp4}
-  instance_segmentation/MaskRCNN_ResNet50_FPN/...{hdf5,mp4}
-  keypoints/KeypointRCNN_ResNet50/...{hdf5,mp4}
-  motion_energy/{source_16hz,source_32hz,display}/NNNN_{fw,rv}.h5     # /motion_energy (n_frames, n_filters), /motion_energy_summary (n_filters,)
-  motion_energy/{source_16hz,source_32hz}/NNNN_{fw,rv}.npy    # legacy; display bank is .h5 only    # legacy per-frame; phased out as the .h5 conversion lands
-  object_detection/fasterrcnn_resnet50_fpn_v2/...{hdf5,mp4}
-  qwen_description/...txt
-  qwen_embedding/..._embedding.json
-  sbert_embeddings/...npy
-  semantic_segmentation/FCN_ResNet101/...{hdf5,mp4}
-
-annotations/manifest/                           # cross-video tables + pipeline descriptions
-  online_behavior.tsv                           # one row per (video, direction); yaml_path -> behavior/online_behavior.yaml
-  behavior_sdt.tsv                              # one row per source; yaml_path -> the fw render's behavior_sdt.yaml
-  behavior_sdt.yml                              # pipeline description: producer, method + conventions, file_structure
-  qwen_description.yml, qwen_embedding.yml      # pipeline descriptions
-  moten_filter_info_{16,32}.yml                 # pymoten filter-bank metadata
-```
-
-## `derivatives/anat-3T/` — anatomical reference
-
-```text
-sub-XXX/fiducial/res-XpXmm/
-  sub-XXX_ses-3Tanat_T1w_FS_T2BM_crop_resampled.nii.gz   # canonical T1w reference at this EPI grid
-  sub-XXX_ses-3Tanat_T2w_brain_T2BM_crop_resampled.nii.gz
-  sub-XXX_FScortexGM_T2BM_crop_resampled.nii.gz          # FreeSurfer cortex GM mask (binary)
-  sub-XXX_FScortexGM_dil_T2BM_crop_resampled.nii.gz      # dilated (binary)
-  sub-XXX_FScortexGM_sm_T2BM_crop_resampled.nii.gz       # smoothed soft mask (float [0,1])
-  ...
-```
-
-The GM masks share the affine of `space-T1w_res-XpXmm` derivatives, so
-they can be used directly as voxel selectors; access via
-{meth}`~AOTaccess.subject.AOTSubject.get_gray_matter_mask` or
-{meth}`~AOTaccess.anatomy_access.AnatomyAccess.read_gray_matter_mask`.
-
-## `derivatives/anat-7T/` — quantitative 7T anatomy
-
-```text
+MANIFEST.yaml                                   # declares everything below
 sub-XXX/
-  T1/                      # T1map, T1-weighted MP2RAGE images
-  T2/                      # T2starmap
-  qsm/                     # Chimap, its vesselness, veins mask
-  tof/                     # vesselness of the angiogram, arteries mask
-  artifact_corrected_raw/  # MP2RAGE inversions, GRE echoes, T2w, FLAIR, angiogram
+  fsnative/atlas-NAME/{labels,annot}/           # surface labels
+  fsnative_volume/atlas-NAME/res-RES/cons-LEVEL/   # masks on the grid of the T1w betas
+  mni_volume/atlas-NAME/res-RES/cons-LEVEL/     # the same regions in MNI space
+group/
+  mni_volume/, fsaverage/                       # probability and majority maps
+  cifti/atlas-NAME/group_space-fsLR32k_atlas-NAME_dlabel.nii
 ```
 
-One 0.5 mm grid per subject, identical to `freesurfer_AOT/sub-XXX/mri/T1.mgz`.
-Read through {meth}`~AOTaccess.anatomy_access.AnatomyAccess.read_anat7t`; see
-[7T quantitative anatomy](../user_guide/anatomy_7t.md).
+## `derivatives/eyetracking/` — gaze in the main task
+
+```text
+trials.tsv, qc_runs.tsv, manifest.yaml, README.md
+sub-XXX/ses-NN/
+  sub-XXX_ses-NN_task-AOT_run-NN_desc-samples_eyetrack.h5
+  sub-XXX_ses-NN_task-AOT_run-NN_desc-{events,trials}_eyetrack.tsv
+  sub-XXX_ses-NN_task-AOT_run-NN_desc-qc_eyetrack.json
+```
+
+## `derivatives/stimuli/` — videos and what is known about them
+
+```text
+rescaled_final/NNNN_{fw,rv}.mp4                 # the videos as shown
+pictures/NNNN_{fw,rv}.png                       # stills
+annotations/NNNN_{fw,rv}.mp4/
+  behavior/online_behavior.yaml                 # direction judgements of online observers
+  behavior_sdt/behavior_sdt.yaml                # their sensitivity and bias
+  motion_energy/{display,source_16hz,source_32hz}/   # .h5, some also .npy
+  qwen_description/, qwen_embedding/, sbert_embeddings/, captioning/
+  action_classification/, action_detection/, keypoints/
+  object_detection/, instance_segmentation/, semantic_segmentation/, depth_estimation/
+annotations/manifest/                           # tables over all videos
+  online_behavior.tsv                           # one row per video and direction
+  behavior_sdt.tsv, behavior_sdt.yml            # one row per video; not in the dataset yet
+  qwen_{description,embedding}.yml              # how these were made
+  moten_filter_info_{display,source_16,source_32}.yml   # motion-energy filters
+```
+
+The text descriptions and their embeddings exist for the `fw` videos only.
+
+## Anatomy
+
+```text
+derivatives/anat-3T/sub-XXX/fiducial/res-RES/   # T1w, T2w and cortex masks on the grid of the betas
+  sub-XXX_ses-3Tanat_T1w_FS_T2BM_crop_resampled.nii.gz
+  sub-XXX_FScortexGM{,_dil,_sm}_T2BM_crop_resampled.nii.gz
+derivatives/anat-7T/sub-XXX/                    # quantitative maps, one 0.5 mm grid per subject
+  {T1,T2,qsm,tof,artifact_corrected_raw}/
+derivatives/freesurfer_AOT/sub-XXX/             # FreeSurfer reconstruction
+derivatives/pycortex/db/sub-XXX/                # the same surfaces for pycortex
+derivatives/transforms/sub-XXX/                 # registrations
+  ses-NN/{anat,fmap,func,session}/, MNI/
+  ses-AOTanat/anat/                             # 7T to 3T anatomy
+```
+
+See {doc}`../user_guide/anatomy_7t`, {doc}`../user_guide/freesurfer` and
+{doc}`../user_guide/brain_mask_and_flat_voxels`.

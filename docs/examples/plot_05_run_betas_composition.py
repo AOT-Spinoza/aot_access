@@ -2,7 +2,7 @@
 Composing a run — per-video files in trial order
 ==================================================
 
-{meth}`~AOTaccess.subject.AOTSubject.get_run_betas` walks the run's
+:meth:`~AOTaccess.subject.AOTSubject.get_run_betas` walks the run's
 ``events.tsv`` for trial order and, for each non-blank trial, slices the
 right repetition from the per-video file's two timepoints — picking
 ``rep=0`` for the first chronological appearance of ``(video, direction)``
@@ -10,7 +10,7 @@ and ``rep=1`` for the second.
 """
 
 # %%
-# Look at the trial table powering this. One row per movie event.
+# Look at the trial table behind this. One row per event, blanks included.
 
 from AOTaccess.subject import AOTSubject
 

@@ -1,26 +1,63 @@
-# aot_access
-API for accessing the AOT data
+# AOTaccess
 
-## Read native-surface single-trial beta weights
+A read-only Python API for the AOT ("Arrow of Time") 7T fMRI dataset: eight
+people watched 2,160 short videos each, forward and backward. The package finds
+the files, reads them and gives the trials the same order everywhere.
 
-`SurfaceBetaAccess` reads the shared 1.25 mm GLMsingle TYPE-D surface-beta
-store without modifying it. Session data are raw (not session-z-scored), in
-FreeSurfer native vertex order, with all 720 trials including both video
-directions. Missing values are NaN; measured zero is retained.
-
-```python
-from AOTaccess.surface_beta_access import SurfaceBetaAccess
-
-surface = SurfaceBetaAccess()  # or root_dir='/path/to/store'
-betas = surface.read_betas(3, 1, 'lh')  # shape: native vertices x 720
-trials = surface.read_trials(3, 1)       # one row per beta frame
-manifest = surface.read_manifest(3, 1)
+```bash
+pip install -e .
 ```
 
-The default reader verifies all session product sizes and SHA-256 checksums.
-For repeated trusted reads, `SurfaceBetaAccess(verify=False)` avoids rehashing;
-it still checks that the session manifest and files exist. `as_proxy=True`
-returns a nibabel proxy with shape `(vertices, 1, 1, 720)` for partial reads.
-A session without a manifest is incomplete. See the shared store README for the
-actual FreeSurfer depth samples and strict validity policy; the MGH affine is
-not a representation of surface geometry.
+```python
+from AOTaccess.subject import AOTSubject
+
+sub = AOTSubject(1)
+trials = sub.trial_table()                                # one row per trial
+
+# single-trial betas of session 1: 720 trials x locations
+volume = sub.get_betas(1, roi="V1v")                      # the subject's volume
+surface = sub.get_betas(1, space="fsnative", roi="V1v")   # the subject's surfaces
+cifti = sub.get_betas(1, space="fsLR")                    # HCP grayordinates
+
+sub.to_cifti(cifti.mean(axis=0), "mean.dscalar.nii")      # results back to a file
+```
+
+Row *i* of the betas is the trial with `beta_index == i` in its session.
+
+Also in the package: ROIs, localizers (categories, durations, pRF), gaze and
+memory per trial (`sub.trial_data()`), 3T and 7T anatomy, FreeSurfer surfaces, and
+features of the videos.
+
+## Data
+
+On the lab's cluster the paths are set. For a copy of the dataset pass its root:
+
+```python
+from AOTaccess.config import Config
+
+sub = AOTSubject(1, config=Config(root_dir="/path/to/dataset"))
+```
+
+## Documentation
+
+The guide is in `docs/`; start with `docs/getting_started/quickstart.md`. To build
+the site:
+
+```bash
+pip install -e ".[docs]"
+cd docs && sphinx-build -b html . _build/html
+```
+
+## For maintainers
+
+```bash
+pytest -m "not cluster"          # tests that need no data
+python -m AOTaccess.coverage     # is the dataset complete?
+aot-release audit                # what may be published?
+```
+
+See `docs/reference/maintenance.md`.
+
+## License
+
+See `LICENSE`.

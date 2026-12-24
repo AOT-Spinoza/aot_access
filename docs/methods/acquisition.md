@@ -44,6 +44,6 @@ Lab-authored. Suggested sections below.
 
 ## Session structure
 
-- Number of sessions per subject (10 AOT + localizers).
+- Number of sessions per subject (12 main task, `ses-pRF`, `ses-fLocDur`, anatomy).
 - Runs / session, run length.
 - Inter-stimulus interval; blank distribution (12 blanks / 84 events / run).

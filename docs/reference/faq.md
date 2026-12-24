@@ -1,65 +1,55 @@
 # FAQ
 
-## Where is the data?
+## Where are the data?
 
-On the lab's cluster filesystem; absolute paths are in
-`AOTaccess/settings.yml`. Set `AOT_SETTINGS=/path/to/custom.yml` to point
-elsewhere, or build `Config(root_dir=…)` for a relocated copy. See
-{doc}`../user_guide/config_and_paths`.
+On the lab's cluster; the paths are in `AOTaccess/settings.yml`. For a copy use
+`Config(root_dir=...)`. See {doc}`../user_guide/config_and_paths`.
 
-## Why `space-T1w` and not `space-fsnative` for the subject-native volume?
+## Which row of the betas is which trial?
 
-Because `fsnative` is a *surface* space in the rest of the field (and in
-this dataset). Volumes use `space-T1w` (BIDS / fMRIPrep convention),
-always paired with a separate `res-` entity. See
-{doc}`../user_guide/naming_conventions`.
+Row *i* has `beta_index == i` in `trial_table()`, within its session and in every
+space. See {doc}`../user_guide/betas`.
 
-## Why do per-video files have two timepoints?
+## Why are there two betas per video?
 
-Each unique video is shown twice across a subject's sessions — once in
-some ses/run, once in another. The per-video file (`derivatives/glmsingle/
-per_video/...desc-NNNNbetaszscore.nii.gz`) stacks both repetitions on axis 0,
-shape `(2, X, Y, Z)`. {meth}`~AOTaccess.subject.AOTSubject.get_run_betas`
-picks the right repetition per trial by counting `(video, direction)`
-appearances chronologically across the subject's `events.tsv`s.
+Each video was shown twice in each direction. The two viewings are `rep` 0 and 1,
+and both are in the same session, as are the two viewings in the other
+direction.
 
-## What about the 1.7 mm data?
+## Are the betas z-scored?
 
-There is none for functional derivatives — the project re-processed
-everything at `1p25mm` and `2p0mm`. The anatomy fiducial folder retains a
-`res-1p7mm` reference grid (sampling target only). The previously-named
-`1p7mm` defaults in the API were a bug fixed early in the cleanup.
+`get_betas` returns percent signal change. `get_run_betas` and `get_video_betas`
+return values z-scored over the session unless you pass `zscore=False`.
 
-## Why do `read_*` not return `None` when data is missing?
+## Why is the subject's volume called T1w and not fsnative?
 
-Because silent `None` is the opposite of graceful. Every `read_*` raises
-{class}`~AOTaccess.errors.DataNotFoundError` with the resolved path and
-the identifiers that produced it. `DataNotFoundError` is also a subclass
-of the builtin `FileNotFoundError`, so legacy `except FileNotFoundError`
-handlers keep catching it. See {doc}`../user_guide/error_handling`.
+`fsnative` is the name of a surface space. The volume is `T1w`, as in BIDS and
+fMRIPrep. Only the ROI library calls its folder `fsnative_volume`; those masks
+are on the grid of the `T1w` betas.
 
-## How do I know what subjects / sessions / videos exist?
+## Is there a version at the acquired resolution?
 
-Don't guess — use {mod}`AOTaccess.discovery`:
-`discovery.subjects()`, `sessions(sub)`, `runs(sub, ses)`,
-`videos(sub, direction=…)`, `atlases()`, `rois(subject=…)`,
-`localizers()`.
+Only the raw data in `bids/aot`, with voxels of about 1.7 mm. Preprocessing
+resampled them to 2.0 and to 1.25 mm. The 1.25 mm data are smoother, not finer.
 
-## Where do the on-disk filename conventions come from?
+## Can I use ROIs with the fsLR betas?
 
-BIDS Derivatives — see {doc}`../user_guide/naming_conventions` and the
-BIDS spec at <https://bids-specification.readthedocs.io/>.
+Not by name yet: the label files for the 59k surfaces have to be exported again.
+See the note in {doc}`../user_guide/betas`. `structure` and `hemi` work.
 
-## How do I add a new localizer / atlas?
+## How do I know what exists?
 
-Drop a manifest. For localizers: `derivatives/localizers/<name>/manifest.yaml`
-following the localizer schema. For atlases: add to the ROI manifest's
-`atlases:` section in the `aot_rois` toolchain. No AOTaccess code change in
-either case — both layers are manifest-driven.
+Ask {mod}`AOTaccess.discovery`; see {doc}`../user_guide/discovery`. What is known
+to be missing is listed by the coverage check; see {doc}`maintenance`.
 
-## What does the `_temp_*` prefix mean in `StimuliInfoAccess`?
+## How do I add a localizer, an atlas or a store?
 
-Experimental accessors with hard-coded absolute paths to in-progress
-derivatives (Hunyuan / LaVIT / VAE latents and friends). Treat them as
-volatile; the non-`_temp_*` counterparts use the stable annotations layout
-under `derivatives/stimuli/annotations/`.
+A localizer or an atlas is declared in its manifest and needs no code in the
+readers; see {doc}`manifest_schemas`. New files must be known to the release
+rules and the coverage check, and a new store needs a few more entries; see
+{doc}`maintenance`.
+
+## What does `_temp_` mean in a method name?
+
+An experimental reader with fixed paths to unfinished data. It may stop working
+at any time. Use the methods without the prefix.

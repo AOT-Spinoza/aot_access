@@ -3,8 +3,9 @@ Per-video betas — both repetitions
 ====================================
 
 GLMsingle writes a per-video file with two timepoints — one beta per
-repetition of that video across the subject's sessions. Pulling them
-out, comparing the two reps, and averaging.
+viewing of that video in that direction, both from the same session.
+Pulling them out, comparing the two viewings, and averaging. The values are
+z-scored over the session.
 """
 
 # %%

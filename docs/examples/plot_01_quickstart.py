@@ -18,7 +18,7 @@ print("sessions    :", sub.sessions())
 
 # %%
 # Get session 1's betas restricted to V1v. Result shape is
-# ``(n_trials, n_voxels)`` — the laion-fMRI / NSD convention.
+# ``(n_trials, n_voxels)``.
 
 betas = sub.get_betas(ses=1, roi="V1v")
 print("betas shape :", betas.shape)

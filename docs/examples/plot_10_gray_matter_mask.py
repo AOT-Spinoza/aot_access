@@ -2,24 +2,22 @@
 Gray-matter mask — the default working set, and its variants
 =============================================================
 
-As of the latest release, ``AOTSubject(sub).get_brain_mask()`` returns
-the **dilated FreeSurfer cortex GM mask** (``"cortex_dil"``) by
-default — anatomical cortex including DMN regions, ~98 k voxels at
-2 mm. The other two GM variants and the legacy data-driven masks are
-reachable as siblings:
+``AOTSubject(sub).get_brain_mask()`` returns the **dilated FreeSurfer cortex
+mask** (``"cortex_dil"``) by default: about 98,000 voxels at 2 mm, chosen by
+anatomy and not by signal. Other masks are available:
 
 * ``"cortex"`` — canonical (undilated) FreeSurfer cortex GM, ~61 k.
 * ``"cortex_sm"`` — smoothed soft cortex mask, float in [0, 1].
 * ``"ncsnr"`` — session-averaged GLMsingle noise-ceiling mask,
-  ~210 k voxels (use ``AOTSubject(sub, default_mask="ncsnr")`` to
+  ~207 k voxels (use ``AOTSubject(sub, default_mask="ncsnr")`` to
   pick it as the default).
 
-This example walks the four anatomical-mask options and the
-data-driven NCSNR sibling, then compares betas shapes.
+This example compares the three anatomical masks with the data-driven one, and
+the betas you get with each.
 """
 
 # %%
-# The default subject — its brain mask is now ``cortex_dil``.
+# The default subject — its brain mask is ``cortex_dil``.
 
 import numpy as np
 from AOTaccess.subject import AOTSubject
@@ -48,7 +46,7 @@ print("ncsnr ∩ default      :", int((ncsnr & default_bm).sum()))
 
 # %%
 # Same flat-voxel API, with the working set restricted by ``mask=``.
-# The default call (no selector) now lands on ~98 k cortical voxels;
+# The default call (no selector) gives ~98 k cortical voxels;
 # explicitly selecting the canonical (undilated) cortex tightens to ~61 k;
 # the soft mask thresholded at 0.5 sits between.
 
@@ -86,7 +84,7 @@ fig.tight_layout()
 
 # %%
 # How does the noise ceiling compare across the anatomical default and
-# the data-driven NCSNR mask? The NCSNR mask is wider (~210 k) but
+# the data-driven NCSNR mask? The NCSNR mask is wider (~207 k) but
 # selects on reliability; the cortex_dil default is anatomy-based but
 # keeps DMN voxels with low NC.
 

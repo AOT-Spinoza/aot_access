@@ -5,7 +5,7 @@ Online behavior — identifiability table
 The condensed online-behavior table holds one row per (video, direction):
 n raters, identifiability score with 95% CI, raw and quality-weighted
 direction accuracy, mean confidence and RT, and an identifiability
-decile. The detailed per-video YAMLs hold one entry per online subject.
+decile. The detailed per-video YAMLs hold one entry per online observer.
 """
 
 # %%
@@ -62,13 +62,12 @@ print(bot[["name", "identifiability_score", "direction_accuracy_weighted", "n_vi
       .to_string(index=False))
 
 # %%
-# Pull the per-subject responses for one top video.
+# The answers behind one top video, summarised over observers.
 
 top_video = top.iloc[0]
 detail = stim.read_video_behavior(int(top_video.source_id),
                                   "fw" if top_video.direction == "forward" else "rv")
-print(f"\n{top_video['name']} — per-subject responses:")
-for r in detail["responses"][:6]:
-    flag = "✓" if r["correct"] else "✗"
-    print(f"  {r['subject']}: {flag} confidence={r['confidence']}, "
-          f"RT={r['direction_rt_ms']} ms")
+answers = detail["responses"]
+print(f"\n{top_video['name']}: {len(answers)} answers, "
+      f"{np.mean([r['correct'] for r in answers]):.0%} correct, "
+      f"mean confidence {np.mean([r['confidence'] for r in answers]):.1f}")

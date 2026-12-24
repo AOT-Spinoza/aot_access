@@ -6,7 +6,7 @@ The headline encoding-flavoured example. Build three matrices over the
 same set of videos —
 
 * ROI betas (subject's V1v response, averaged across the 2 repetitions),
-* motion-energy features (mean over the 60 timepoints — a quick summary),
+* motion-energy features (mean over the frames of the video),
 * Qwen text embeddings (already one vector per video),
 
 then visualise three representational-similarity matrices side by side.
@@ -35,22 +35,10 @@ betas_v1v = np.stack([
     for v in videos
 ])  # (n_videos, n_v1v_voxels)
 
-# Per-video summary = temporal mean over the (log-compressed) per-frame array —
-# Nishimoto / Gallant-lab canonical pooling. The HDF5 carries it as
-# /motion_energy_summary; ``read_motion_energy_summary`` reads it directly when
-# present, otherwise we compute the same mean from the per-frame array (the
-# 16-Hz / 32-Hz conversion may still be writing summaries).
-from AOTaccess.errors import DataNotFoundError
-
-def _moten_summary(v):
-    try:
-        return stim.read_motion_energy_summary(v, direction="fw", highest_freq=16)
-    except DataNotFoundError:
-        return stim.read_motion_energy_features(
-            v, direction="fw", highest_freq=16
-        ).mean(axis=0)
-
-moten = np.stack([_moten_summary(v) for v in videos])  # (n_videos, n_moten_channels)
+moten = np.stack([
+    stim.read_motion_energy_summary(v, direction="fw", bank="display")
+    for v in videos
+])  # (n_videos, n_filters)
 
 qwen = np.stack([stim.read_qwen_embedding(v, direction="fw") for v in videos])
 # (n_videos, 2048)
@@ -79,7 +67,7 @@ fig, axes = plt.subplots(1, 3, figsize=(11, 3.4))
 for ax, S, title in zip(
     axes,
     [S_brain, S_moten, S_qwen],
-    ["sub-001 V1v betas", "motion-energy 16-Hz (time-mean)", "Qwen embedding"],
+    ["sub-001 V1v betas", "motion energy (time-mean)", "Qwen embedding"],
 ):
     vmax = max(abs(S.min()), abs(S.max()))
     im = ax.imshow(S, cmap="RdBu_r", vmin=-vmax, vmax=vmax)
@@ -97,6 +85,6 @@ iu = np.triu_indices(len(videos), k=1)
 b = S_brain[iu]; m = S_moten[iu]; q = S_qwen[iu]
 
 print(f"\nUpper-triangle correlations (n pairs = {len(b)}):")
-print(f"  V1v betas   ↔ moten 16-Hz  : r = {np.corrcoef(b, m)[0,1]:.3f}")
+print(f"  V1v betas   ↔ motion energy: r = {np.corrcoef(b, m)[0,1]:.3f}")
 print(f"  V1v betas   ↔ Qwen embed   : r = {np.corrcoef(b, q)[0,1]:.3f}")
-print(f"  moten 16-Hz ↔ Qwen embed   : r = {np.corrcoef(m, q)[0,1]:.3f}")
+print(f"  mot. energy ↔ Qwen embed   : r = {np.corrcoef(m, q)[0,1]:.3f}")

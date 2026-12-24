@@ -2,39 +2,44 @@
 
 ```{admonition} Authoring TODO
 :class: note
-Lab-authored. Describe how the single-trial GLM is fit and what each
-output type means.
+Lab-authored. Describe how the single-trial GLM was fitted: HRF library, number
+of noise components, ridge fractions, and whatever differs from the defaults.
 ```
 
-## What is in `derivatives/glmsingle/`
+## The fits
 
-Two parallel stores per subject:
+Each session was fitted by itself, at 2.0 and at 1.25 mm. GLMsingle gives four
+models of growing complexity:
 
-- **`per_session/`** — one fit per (subject, session, resolution), under
-  `sub-XXX/ses-NN/space-T1w_res-XpXmm/`. Outputs include `betasmd`,
-  `betasmdzscore`, `R2`, `meanvol`, the per-direction `noiseceiling_dir-fw` /
-  `noiseceiling_dir-rv`, and the supplementary maps (`HRFindex`, `FRACvalue`,
-  `noisepool`, `pcvoxels`, `rrbadness`, …).
-- **`per_video/`** — one file per (subject, resolution, direction, video) under
-  `sub-XXX/space-T1w_res-XpXmm/{fw,rv}/`. Each file has **two timepoints**
-  (axis 0) — the two repetitions of that video across the subject's sessions.
+| Model | Adds |
+|---|---|
+| `TYPEA_ONOFF` | one response for all trials |
+| `TYPEB_FITHRF` | an HRF fitted per voxel |
+| `TYPEC_FITHRF_GLMDENOISE` | noise regressors from the data |
+| `TYPED_FITHRF_GLMDENOISE_RR` | ridge regression; the model used everywhere else |
 
-## Models
+## The products
 
-```text
-TYPEA_ONOFF                    -> model-TYPEA
-TYPEB_FITHRF                   -> model-TYPEB
-TYPEC_FITHRF_GLMDENOISE        -> model-TYPEC
-TYPED_FITHRF_GLMDENOISE_RR     -> model-TYPED   # the default for downstream use
-```
+| Store in `derivatives/glmsingle/` | Content | Values |
+|---|---|---|
+| `per_session/` | all trials of a session, volumes, with R², HRF index, noise ceiling and other maps | percent signal change; z-scored in `betasmdzscore` |
+| `per_video/` | the same trials, one file per video and direction, two viewings each | z-scored over the session |
+| `surface/fsnative_*/` | all trials on the subject's own surfaces | percent signal change |
+| `cifti/` | all trials in HCP grayordinates, 170k | percent signal change |
 
-The mapping is in {data}`AOTaccess.glmsingle_access.MODEL_ENTITY_MAP`.
+The surface and CIFTI betas were sampled from the 1.25 mm volumes of the last
+model. On the surfaces a value is the mean over ten depths of the cortical
+ribbon. The CIFTI files have the 59k surfaces without the medial wall and the
+subcortical voxels at 1.6 mm in the MNI152NLin6Asym template, in the order that
+HCP uses for its 7T data. Subjects were aligned by cortical folding, not by HCP's
+functional alignment (MSMAll).
 
-## Parameters
+How to read them is described in {doc}`../user_guide/betas`. Single maps, such as
+the R² or the HRF index, are read with
+{meth}`~AOTaccess.subject.AOTSubject.read_glmsingle_output`, and
+{meth}`~AOTaccess.subject.AOTSubject.available_glmsingle_outputs` lists them.
 
-```{admonition} Authoring TODO
-:class: note
-Document the GLMsingle parameters that were used: HRF library, denoising
-PC count selection, ridge fraction grid, etc. Whatever non-default knobs
-were turned.
-```
+## Localizer sessions
+
+`ses-fLocDur` was fitted in the same way, with the trials of both experiments
+together. `ses-pRF` has no single trials; see {doc}`localizers`.

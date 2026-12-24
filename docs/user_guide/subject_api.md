@@ -1,145 +1,113 @@
 # `AOTSubject` — the primary access object
 
-{class}`~AOTaccess.subject.AOTSubject` binds one subject and exposes a
-flat-voxel API anchored by a per-subject brain mask. It composes the
-per-domain access classes (GLMsingle, BIDS, ROI, ExpDesign, Preproc) plus
-the {mod}`~AOTaccess.brain` and {mod}`~AOTaccess.discovery` helpers — so
-callers stop threading `sub=…` through every call.
+{class}`~AOTaccess.subject.AOTSubject` is one subject. It gives betas, masks,
+trials, behaviour and gaze without repeating the subject number in every call,
+and it is the way in for most analyses.
 
 ## Construction
 
 ```python
 from AOTaccess.subject import AOTSubject
-sub = AOTSubject(1)                          # default 2 mm, TYPED_FITHRF_GLMDENOISE_RR
-sub = AOTSubject(1, resolution="1p25mm")
-sub = AOTSubject("sub-001", resolution="2p0mm")
 
-# Pick the working set explicitly (see brain_mask_and_flat_voxels):
-sub = AOTSubject(1, default_mask="ncsnr")    # data-driven signal mask
-sub = AOTSubject(1, default_mask="cortex")   # canonical (undilated) GM
+sub = AOTSubject(1)                          # 2 mm volumes, final GLMsingle model
+sub = AOTSubject("sub-001", resolution="1p25mm")
+
+sub = AOTSubject(1, default_mask="ncsnr")    # voxels with a reliable signal
+sub = AOTSubject(1, default_mask="cortex")   # cortex, not dilated
 ```
 
-The default working set is the dilated FreeSurfer cortex GM mask
-(`default_mask="cortex_dil"`); see
-{doc}`brain_mask_and_flat_voxels` for the other choices and when to pick
-each. Pass `config=Config(...)` to override the data root or the
-settings file.
+`default_mask` chooses the voxels the object works with in the volume. The
+default is FreeSurfer's cortex, slightly dilated; see
+{doc}`brain_mask_and_flat_voxels`. Pass `config=Config(...)` to read a copy of
+the dataset in another place.
 
-## What's on the subject
+## What it offers
 
-```{list-table}
-:header-rows: 1
+| Method | Returns |
+|---|---|
+| **What exists** | |
+| {meth}`~AOTaccess.subject.AOTSubject.sessions`, {meth}`~AOTaccess.subject.AOTSubject.runs`, {meth}`~AOTaccess.subject.AOTSubject.videos` | lists of sessions, runs of a session, videos |
+| {meth}`~AOTaccess.subject.AOTSubject.sessions_for_video` | where a video was shown |
+| {meth}`~AOTaccess.subject.AOTSubject.get_available_rois` | ROI names |
+| **Trials** | |
+| {meth}`~AOTaccess.subject.AOTSubject.trial_table`, {meth}`~AOTaccess.subject.AOTSubject.trial_info` | one row per trial; the second for one session or run |
+| {meth}`~AOTaccess.subject.AOTSubject.trial_data` | the same with gaze, memory and online ratings; see {doc}`behavior_and_gaze` |
+| **Responses**, see {doc}`betas` | |
+| {meth}`~AOTaccess.subject.AOTSubject.get_betas` | `(720, n)`: all trials of a session |
+| {meth}`~AOTaccess.subject.AOTSubject.get_run_betas` | `(72, n)`: one run |
+| {meth}`~AOTaccess.subject.AOTSubject.get_video_betas` | `(2, n)`: the two viewings of a video |
+| {meth}`~AOTaccess.subject.AOTSubject.get_noise_ceiling` | `(n,)`: noise ceiling of a session, a fraction; volume only |
+| {meth}`~AOTaccess.subject.AOTSubject.to_torch_dataset` | a PyTorch dataset of betas and features |
+| **Locations** | |
+| {meth}`~AOTaccess.subject.AOTSubject.get_brain_mask`, {meth}`~AOTaccess.subject.AOTSubject.get_gray_matter_mask`, {meth}`~AOTaccess.subject.AOTSubject.get_glmsingle_ncsnr_mask` | 3-D masks |
+| {meth}`~AOTaccess.subject.AOTSubject.get_roi_mask` | 3-D mask of an ROI, several ROIs or an atlas |
+| {meth}`~AOTaccess.subject.AOTSubject.get_voxel_coordinates` | `(n, 3)`: position of each voxel in mm |
+| {meth}`~AOTaccess.subject.AOTSubject.grayordinates` | the locations of `fsLR` data |
+| **Gaze** | |
+| {meth}`~AOTaccess.subject.AOTSubject.get_trial_gaze`, {meth}`~AOTaccess.subject.AOTSubject.get_video_gaze`, {meth}`~AOTaccess.subject.AOTSubject.get_video_gaze_array` | samples of a trial, of a video, or per video frame |
+| **Writing files** | |
+| {meth}`~AOTaccess.subject.AOTSubject.to_nifti`, {meth}`~AOTaccess.subject.AOTSubject.to_gifti`, {meth}`~AOTaccess.subject.AOTSubject.to_cifti` | images of your results |
 
-* - method
-  - returns
-  - notes
-* - {meth}`~AOTaccess.subject.AOTSubject.sessions`
-  - `list[int]`
-  - main-task sessions present for this subject
-* - {meth}`~AOTaccess.subject.AOTSubject.runs`
-  - `list[int]`
-  - runs for one session
-* - {meth}`~AOTaccess.subject.AOTSubject.videos`
-  - `list[int]`
-  - unique video ids with per-video betas
-* - {meth}`~AOTaccess.subject.AOTSubject.get_brain_mask`
-  - `np.ndarray[bool]`
-  - 3-D mask implied by `default_mask`; the default is the dilated
-    FreeSurfer cortex GM (`"cortex_dil"`)
-* - {meth}`~AOTaccess.subject.AOTSubject.get_n_voxels`
-  - `int`
-  - voxels in the brain mask
-* - {meth}`~AOTaccess.subject.AOTSubject.get_gray_matter_mask`
-  - `np.ndarray[bool | float]`
-  - FreeSurfer cortex GM mask at the subject's resolution — bool for
-    `"cortex"` / `"cortex_dil"`, float for `"cortex_sm"` (soft mask)
-* - {meth}`~AOTaccess.subject.AOTSubject.get_glmsingle_ncsnr_mask`
-  - `np.ndarray[bool]`
-  - session-averaged GLMsingle noise-ceiling mask (NCSNR-monotonic),
-    cached per `threshold` — what `default_mask="ncsnr"` returns
-* - {meth}`~AOTaccess.subject.AOTSubject.get_glmsingle_r2_mask`
-  - `np.ndarray[bool]`
-  - legacy single-session R² > 0 mask, cached per `ses` — diagnostic
-    sibling
-* - `affine` / `header`
-  - `np.ndarray` / `nib.Nifti1Header`
-  - subject-native (T1w) at `resolution`
-* - {meth}`~AOTaccess.subject.AOTSubject.get_voxel_coordinates`
-  - `(n_vox, 3)`
-  - anatomical coords for `brain ∩ roi`
-* - {meth}`~AOTaccess.subject.AOTSubject.get_available_rois`
-  - `list[str]`
-  - ROIs the manifest reports for this subject
-* - {meth}`~AOTaccess.subject.AOTSubject.get_roi_mask`
-  - `np.ndarray[bool]`
-  - flexible query — name / "all" / list, returns the union
-* - {meth}`~AOTaccess.subject.AOTSubject.get_betas`
-  - `(n_trials, n_vox)`
-  - per-session GLMsingle betas; optional `roi=`, `mask=`, `nc_threshold=`
-* - {meth}`~AOTaccess.subject.AOTSubject.get_video_betas`
-  - `(2, n_vox)` or `(n_vox,)`
-  - both repetitions of one video, or the average
-* - {meth}`~AOTaccess.subject.AOTSubject.get_run_betas`
-  - `(n_stim_trials, n_vox)`
-  - composed from per-video files, in trial order, with the correct
-    repetition picked per trial
-* - {meth}`~AOTaccess.subject.AOTSubject.get_noise_ceiling`
-  - `(n_vox,)`
-  - per-session noise ceiling, masked
-* - {meth}`~AOTaccess.subject.AOTSubject.trial_table`
-  - `pd.DataFrame`
-  - one row per movie event across all (ses, run)
-* - {meth}`~AOTaccess.subject.AOTSubject.trial_info`
-  - `pd.DataFrame`
-  - a session/run slice of `trial_table`
-* - {meth}`~AOTaccess.subject.AOTSubject.to_nifti`
-  - `nib.Nifti1Image`
-  - 1-D voxel vector → 3-D NIfTI on the subject grid
-```
+## Choosing voxels
 
-## Selecting voxels — the `roi` / `mask` contract
+In the volume, `get_betas`, `get_video_betas`, `get_run_betas`,
+`get_noise_ceiling`, `get_voxel_coordinates` and `to_nifti` take the same
+selection and return the voxels in the same order:
 
-`get_betas`, `get_video_betas`, `get_run_betas`, `get_noise_ceiling`,
-`get_voxel_coordinates` and `to_nifti` all accept the same voxel selector:
+- **nothing**: the whole brain mask.
+- **`roi=`**: a name, a list of names or `"all"`, from the atlas in `atlas=`.
+- **`mask=`**: your own boolean array, 3-D or with one value per voxel of the
+  brain mask. It may not contain NaN.
 
-- **No selector** → the full brain mask (all voxels where R² is finite > 0).
-- **`roi=…`** → a string / list / `"all"` resolved through the ROI manifest;
-  always intersected with the brain mask.
-- **`mask=…`** → a custom boolean array, either 3-D (`brain_mask.shape`) or
-  1-D-within-brain (`n_brain_voxels,`); also intersected with the brain mask.
-
-Use one or the other, never both. See
-{doc}`brain_mask_and_flat_voxels` for the round-trip rules.
-
-## Composing a run from per-video files
-
-AOT's per-video betas store two timepoints — the two repetitions of that
-video across the subject's sessions, indexed `[0]` and `[1]` on axis 0.
-{meth}`~AOTaccess.subject.AOTSubject.get_run_betas` walks `events.tsv` for
-the run's trial order and, for each non-blank trial, picks the right
-repetition by counting `(video, direction)` appearances chronologically.
+Give one of them, not both. Either is limited to the brain mask. An ROI or mask
+that leaves nothing raises a `ValueError`.
 
 ```python
-run = sub.get_run_betas(ses=1, run=1, roi="V1v")  # (72 trials, n_vox)
+sub = AOTSubject(1)
+sub.get_betas(1, roi="V1v").shape                      # (720, 544)
+sub.get_noise_ceiling(1, roi="V1v").shape              # (544,)
+sub.get_betas(1, roi="V1v", nc_threshold=0.2).shape    # (720, 255)
 ```
 
-The trial table powering this is also exposed:
+## The trial table
 
 ```python
-sub.trial_table()              # full DataFrame, 8400 rows for a 10×10 subject
-sub.trial_info(ses=1, run=1)   # one run's slice
+table = sub.trial_table()
+table.shape                    # (10080, 9)
+table.head(3)
+#    ses  run  trial   video direction  rep  is_blank  trial_nr  beta_index
+# 0    1    1      0   973.0        fw  0.0     False         2         0.0
+# 1    1    1      1   755.0        rv  0.0     False         3         1.0
+# 2    1    1      2  1078.0        fw  0.0     False         4         2.0
 ```
 
-## Reusing one Config
+| Column | Meaning |
+|---|---|
+| `ses`, `run` | session and run |
+| `trial` | place among the 84 events of the run, from 0 |
+| `video`, `direction` | what was shown; missing for blanks |
+| `rep` | first (0) or second (1) viewing of this video in this direction |
+| `is_blank` | 12 of the 84 events of a run show no video |
+| `trial_nr` | the trial number in `events.tsv` and in the gaze data, 2 to 85 |
+| `beta_index` | row in the betas of the session; missing for blanks |
 
-If you build several subjects, share a {class}`~AOTaccess.config.Config`
-so you parse `settings.yml` once:
+You get a copy, so adding columns is safe.
+
+## Several subjects
+
+{class}`~AOTaccess.group.AOTGroup` calls the same methods for a list of subjects
+and returns a dictionary:
 
 ```python
-from AOTaccess.config import Config
-cfg = Config()
-subs = [AOTSubject(i, config=cfg) for i in (1, 2, 3, 4, 5, 7, 8)]
+from AOTaccess.group import AOTGroup
+
+group = AOTGroup([1, 3])
+betas = group.get_betas(1, space="fsLR", structure="cortex", hemi="L")
+{s: b.shape for s, b in betas.items()}     # {1: (720, 54216), 3: (720, 54216)}
 ```
 
-For cross-subject convenience, see {doc}`localizers` and the planned
-`AOTGroup` (analogous to `Subject` but dispatching over a cohort).
+In `fsLR` the columns are the same places in everyone. The rows are not the same
+trials: every subject saw the videos in another order. To compare subjects trial
+by trial go through the trial table or `get_video_betas`. Here the latter
+averages the two viewings by default, while `AOTSubject.get_video_betas` returns
+both.

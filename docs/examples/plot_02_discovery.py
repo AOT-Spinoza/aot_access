@@ -2,7 +2,7 @@
 Discovery — what's in the dataset
 ==================================
 
-The {mod}`AOTaccess.discovery` module answers "what's actually present?"
+The :mod:`AOTaccess.discovery` module answers "what's actually present?"
 without the caller having to guess subject / session / video / atlas /
 localizer identifiers.
 """

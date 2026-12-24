@@ -24,8 +24,9 @@ On the cluster, the examples gallery executes against the real data
 
 | What | Where |
 |---|---|
-| New access class | `AOTaccess/<name>_access.py` + a test file `tests/test_<name>_access.py` |
-| New derivative store path | `AOTaccess/settings.yml` + `AOTaccess/config.py:_RELATIVE_LAYOUT` |
+| New access class | `AOTaccess/<name>_access.py`, a test file `tests/test_<name>_access.py` and a line in `docs/api/index.rst` |
+| New store | `AOTaccess/settings.yml`, `AOTaccess/config.py`, `AOTaccess/release/rules.yml` and `AOTaccess/coverage.py`; see {doc}`maintenance` |
+| New kind of file in a store | `AOTaccess/release/rules.yml` and `AOTaccess/coverage.py` |
 | New user-guide page | `docs/user_guide/<page>.md`, add to `docs/index.rst` toctree |
 | New example | `docs/examples/plot_NN_<topic>.py` (Sphinx-Gallery picks it up automatically) |
 | New manifest type | `docs/reference/manifest_schemas.md` + an example under `schemas/` |
@@ -49,4 +50,5 @@ which handle integer- and string-session cases uniformly.
 
 `read_*` methods raise {class}`~AOTaccess.errors.DataNotFoundError` (a
 `FileNotFoundError` subclass) with the resolved path and the identifiers
-that produced it. Never return `None` for missing data.
+that produced it. Never return `None` for missing data. Arguments that cannot
+work raise a `ValueError` that lists what is possible.

@@ -1,83 +1,65 @@
 # Configuration and paths
 
-Every store the API touches is resolved through one central
-{class}`~AOTaccess.config.Config`. Each access class holds a `Config` and
-asks it for paths — there's no `settings.yml` reading or `root_dir`
-branching scattered across modules.
-
-## Three ways to point at data
-
-**1. Default — packaged `settings.yml`.** Absolute cluster paths; works
-out-of-the-box on the lab's filesystem.
+Every part of the dataset, a *store*, has a name. One object,
+{class}`~AOTaccess.config.Config`, turns these names into folders, and all
+classes of the package use it.
 
 ```python
 from AOTaccess.config import Config
+
 cfg = Config()
-cfg.path("glmsingle")
-cfg.path("roi")
+cfg.path("glmsingle")     # .../derivatives/glmsingle
+cfg.path("roi")           # .../derivatives/roi
 ```
 
-**2. Override the settings file.** Two equivalent ways:
+## Pointing at your data
 
-```bash
-export AOT_SETTINGS=/path/to/my_settings.yml
-```
+**On the cluster** the packaged `AOTaccess/settings.yml` works as it is.
 
-```python
-cfg = Config(settings_path="/path/to/my_settings.yml")
-```
-
-**3. `root_dir` — relocated / copied dataset.** Resolve every store
-relative to one dataset root, using the canonical layout in
-{data}`AOTaccess.config._RELATIVE_LAYOUT`:
+**A copy of the dataset** with the original folder structure needs only its root:
 
 ```python
 cfg = Config(root_dir="/scratch/me/aot_copy")
-cfg.path("glmsingle")    # /scratch/me/aot_copy/derivatives/glmsingle
-cfg.path("roi")          # /scratch/me/aot_copy/derivatives/roi
-cfg.path("freesurfer")   # /scratch/me/aot_copy/derivatives/freesurfer_AOT
-cfg.path("transforms")   # /scratch/me/aot_copy/derivatives/transforms
-cfg.path("freesurfer")   # /scratch/me/aot_copy/derivatives/freesurfer_AOT
-cfg.path("pycortex")     # /scratch/me/aot_copy/derivatives/pycortex
+cfg.path("localizers")    # /scratch/me/aot_copy/derivatives/localizers
 ```
 
-## Sharing a Config
+**Another folder structure** needs a settings file of your own, with the same
+keys. Name it in the environment variable `AOT_SETTINGS`, or pass it as
+`Config(settings_path="/path/to/my_settings.yml")`.
 
-Pass it explicitly to every access class so they share parsed settings:
+A copy need not be complete. What it lacks raises
+{class}`~AOTaccess.errors.DataNotFoundError` when you ask for it.
+
+## The stores
+
+| Key | Folder under the dataset root | Content |
+|---|---|---|
+| `dataset` | `.` | the root itself |
+| `bids` | `bids/aot` | raw data and `events.tsv` |
+| `preproced` | `derivatives/aot_prep` | preprocessed BOLD |
+| `glmsingle` | `derivatives/glmsingle` | single-trial betas in all spaces |
+| `localizers` | `derivatives/localizers` | category, duration and pRF mapping |
+| `roi` | `derivatives/roi` | ROI library |
+| `eyetracking` | `derivatives/eyetracking` | gaze per trial |
+| `anatomy`, `anatomy_7t` | `derivatives/anat-3T`, `derivatives/anat-7T` | anatomical images |
+| `transforms` | `derivatives/transforms` | registrations |
+| `freesurfer` | `derivatives/freesurfer_AOT` | FreeSurfer reconstructions |
+| `pycortex` | `derivatives/pycortex` | pycortex surfaces |
+| `videos`, `pictures` | `derivatives/stimuli/rescaled_final`, `derivatives/stimuli/pictures` | the stimuli |
+| `video_annotations` | `derivatives/stimuli/annotations` | features and ratings of the videos |
+
+## One Config for everything
+
+Pass one `Config` to the classes you use. They then share their settings and
+read the same copy:
 
 ```python
+from AOTaccess.localizer_access import LocalizerAccess
 from AOTaccess.subject import AOTSubject
 
 cfg = Config()
-subs = [AOTSubject(i, config=cfg) for i in (1, 2, 3, 4, 5, 7, 8)]
+sub = AOTSubject(1, config=cfg)
+localizers = LocalizerAccess(config=cfg)
 ```
 
-{class}`~AOTaccess.aot_access.AOTAccess` builds one `Config` internally
-and shares it with every sub-accessor.
-
-## Adding a new store
-
-When a new derivative folder appears under the dataset:
-
-1. Add a `paths.<key>` entry to `AOTaccess/settings.yml` (absolute path).
-2. Add the same key to `AOTaccess/config._RELATIVE_LAYOUT` (relative path under
-   the dataset root, for `root_dir` mode).
-3. The access class for the new store calls `self.config.path("<key>")` —
-   no module-level `yaml.safe_load`, ever.
-
-## The `parameters:` section
-
-Numeric / scalar settings (e.g. `run_number: 10`) live under
-`settings.yml`'s `parameters:` section and are read via
-{meth}`~AOTaccess.config.Config.param`:
-
-```python
-cfg.param("run_number")           # 10
-cfg.param("missing", default=7)   # 7
-```
-
-## Anatomy roots — dual-cluster fallback
-
-{meth}`~AOTaccess.config.Config.anatomy_root` returns the first existing
-candidate from the VU `/research/...` and Snellius `/projects/prjs1914/...`
-roots, so `read_affine` / `read_header` work from either cluster.
+Adding a store to the package is described in {doc}`../reference/maintenance`.

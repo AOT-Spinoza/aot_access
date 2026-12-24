@@ -32,7 +32,7 @@ extensions = [
 ]
 
 templates_path = ["_templates"]
-exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "auto_examples/index.rst"]
+exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 
 source_suffix = {
     ".rst": "restructuredtext",
@@ -90,7 +90,7 @@ _execute_gallery = os.environ.get("SPHINX_GALLERY_EXECUTE", "1") != "0"
 sphinx_gallery_conf = {
     "examples_dirs": "examples",
     "gallery_dirs": "auto_examples",
-    "filename_pattern": r"^plot_",
+    "filename_pattern": r"/plot_",      # matched against the full path
     "plot_gallery": _execute_gallery,
     "remove_config_comments": True,
     "download_all_examples": False,

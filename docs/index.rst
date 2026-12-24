@@ -2,10 +2,9 @@ AOTaccess
 =========
 
 A read-only Python API for the AOT ("Arrow of Time") 7T fMRI dataset.
-``AOTaccess`` resolves filesystem paths, applies BIDS-style filename
-conventions, and exposes a single per-subject entry point —
-:class:`~AOTaccess.subject.AOTSubject` — that returns betas, ROI masks,
-brain coordinates, and round-trips back to NIfTI.
+Its entry point, :class:`~AOTaccess.subject.AOTSubject`, returns single-trial
+betas in the volume, on surfaces and in HCP grayordinates, together with ROIs,
+behaviour and gaze, and writes your results back to image files.
 
 .. grid:: 1 1 2 2
    :gutter: 3
@@ -21,6 +20,18 @@ brain coordinates, and round-trips back to NIfTI.
       :link-type: doc
 
       The :class:`~AOTaccess.subject.AOTSubject` walkthrough.
+
+   .. grid-item-card:: 📈 Betas in three spaces
+      :link: user_guide/betas
+      :link-type: doc
+
+      Volume, native surface and CIFTI, with the same rows.
+
+   .. grid-item-card:: 👁️ Behaviour and gaze
+      :link: user_guide/behavior_and_gaze
+      :link-type: doc
+
+      One table with everything known about each trial.
 
    .. grid-item-card:: 🗺️ ROIs & groupings
       :link: user_guide/rois_and_groupings
@@ -50,11 +61,13 @@ brain coordinates, and round-trips back to NIfTI.
 
    user_guide/discovery
    user_guide/subject_api
+   user_guide/betas
    user_guide/brain_mask_and_flat_voxels
+   user_guide/rois_and_groupings
+   user_guide/behavior_and_gaze
+   user_guide/localizers
    user_guide/freesurfer
    user_guide/anatomy_7t
-   user_guide/rois_and_groupings
-   user_guide/localizers
    user_guide/config_and_paths
    user_guide/error_handling
    user_guide/naming_conventions
@@ -87,3 +100,4 @@ brain coordinates, and round-trips back to NIfTI.
    reference/faq
    reference/changelog
    reference/contributing
+   reference/maintenance

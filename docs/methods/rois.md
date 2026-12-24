@@ -2,41 +2,33 @@
 
 ```{admonition} Authoring TODO
 :class: note
-Lab-authored. Describe the `aot_rois` toolchain and the per-atlas drawing
-protocols.
+Lab-authored. Describe how the atlases were brought to each subject.
 ```
-
-## What ships in `derivatives/roi/`
-
-- A `MANIFEST.yaml` declaring atlases, ROIs, subjects, spaces, resolutions,
-  conservativeness levels, and `path_templates` — see
-  {doc}`../reference/manifest_schemas`.
-- Per-subject ROI products in the canonical BIDS layout, with `space-T1w`,
-  `space-MNI`, `space-fsnative` and `space-fsaverage` variants.
-- Group-level products in `group/space-MNI/...`, `group/space-fsaverage/...`,
-  and CIFTI dlabels under `group/space-fsLR/`.
 
 ## Atlases
 
-- **`wang_2015`** — retinotopic atlas (Wang et al., 2015).
-- **`glasser_2016`** — HCP multi-modal parcellation (Glasser et al., 2016).
-- **`rosenke_2021`** — occipitotemporal functional atlas (Rosenke et al., 2021).
-- **`fs_aparc_dk` / `fs_aparc_dkt` / `fs_aparc_a2009s` / `fs_aseg`** —
-  FreeSurfer parcellations.
-- **`manual_retinotopy`** — hand-drawn retinotopic ROIs (per subject).
-- **`manual_categories`** — hand-drawn category-selective ROIs (per subject).
+- **`wang_2015`**: probabilistic atlas of visual topography (Wang et al., 2015).
+- **`glasser_2016`**: HCP multimodal parcellation (Glasser et al., 2016).
+- **`rosenke_2021`**: functional atlas of occipitotemporal cortex (Rosenke et
+  al., 2021).
+- **`fs_aparc_dk`**, **`fs_aparc_dkt`**, **`fs_aparc_a2009s`**, **`fs_aseg`**:
+  each subject's own FreeSurfer parcellations and volume segmentation.
 
-## Conservativeness levels
+Hand-drawn ROIs are not part of the library yet.
 
-Eight levels available in the manifest: `strict`, `balanced`, `liberal`,
-`thick`, and four pycortex samplers (`pyc_nearest`, `pyc_trilinear`,
-`pyc_line_nearest`, `pyc_line_trilinear`). Pick by use case;
-`balanced` is the default in the API.
+## From surface to volume
 
-## Drawing protocols
+The surface atlases were turned into volume masks in eight ways, so that you can
+choose how generous a mask is: `strict`, `balanced` (the default), `liberal`,
+`thick`, and four samplers from pycortex (`pyc_nearest`, `pyc_trilinear`,
+`pyc_line_nearest`, `pyc_line_trilinear`). The manifest describes each;
+{meth}`~AOTaccess.roi_access.ROIAccess.cons_info` prints the description.
+`fs_aseg` is a volume to begin with and has the single level `labels`.
 
-```{admonition} Authoring TODO
-:class: note
-For each hand-drawn atlas: which sessions / data were viewed during
-drawing, who the annotators were, how disagreements were resolved.
-```
+## Group products
+
+For every atlas there are maps in MNI space of the share of subjects in which a
+voxel belongs to a region, and majority maps. For the three published atlases
+there are also maps on fsaverage and CIFTI label files.
+
+How to read all this is described in {doc}`../user_guide/rois_and_groupings`.

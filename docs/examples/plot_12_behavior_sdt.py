@@ -34,17 +34,16 @@ for key, text in fw["conventions"].items():
     print(f"{key:>20}: {text}")
 
 # %%
-# The condensed table — one row per source, in the annotations manifest
-# folder. The producer stages it until that folder is writable, and the
-# reader raises ``DataNotFoundError`` in the meantime — so the rest of this
-# example is guarded.
+# The condensed table — one row per source. It is not in the dataset yet; until
+# then the reader raises ``DataNotFoundError``, and the rest of this example is
+# skipped.
 
 from AOTaccess.errors import DataNotFoundError
 
 try:
     df = stim.read_behavior_sdt_table()
 except DataNotFoundError as err:
-    print("condensed table not merged yet:", err)
+    print("condensed table not in the dataset yet:", str(err).splitlines()[0])
     df = None
 else:
     print(df.shape, "sources × columns")

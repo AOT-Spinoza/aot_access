@@ -1,25 +1,24 @@
 # Discovery
 
-Free functions that answer *"what's present?"* without the caller having to
-guess subject / session / video / atlas / localizer identifiers. Everything
-is read straight from the configured stores; manifests are consulted where
-they exist.
+These functions tell what a copy of the dataset holds, so that you never have to
+guess an identifier. They read the folders and manifests; nothing is hard-coded.
 
 ```python
 from AOTaccess import discovery
 
-discovery.subjects()                  # main-task subjects with GLMsingle output
-discovery.sessions(sub=1)             # ints for AOT sessions, strings for localizers
-discovery.runs(sub=1, ses=1)          # runs present in preprocessed BOLD
-discovery.videos(sub=1, direction="fw")   # unique video ids with per-video betas
-discovery.atlases()                   # ROI atlases declared in roi/MANIFEST.yaml
-discovery.rois(subject="sub-001")     # ROIs available for one subject
-discovery.localizers()                # localizers present in derivatives/localizers/
+discovery.subjects()              # [1, 2, 3, 4, 5, 6, 7, 8]
+discovery.sessions(sub=1)         # [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 'fLocDur']
+discovery.runs(sub=1, ses=1)      # [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+len(discovery.videos(sub=1))      # 2160
+discovery.atlases()[:3]           # ['wang_2015', 'glasser_2016', 'rosenke_2021']
+len(discovery.rois(subject=1))    # 557, all atlases together
+discovery.localizers()            # ['floc', 'prf', 'time']
 ```
 
-Each call accepts an explicit `config=Config(...)` if you want to point at a
-non-default settings file or a relocated dataset root.
+- Main-task sessions are integers, localizer sessions are names.
+- `runs` gives the runs that were **analysed**, in their order within the
+  session. A few runs were stopped in the scanner and repeated; those are in the
+  raw data but not in this list.
+- What is absent gives an empty list, not an error.
 
-When something is missing — e.g. you ask
-`discovery.videos(sub=42, direction="rv")` on a subject without `rv` per-video
-data — the result is an empty list, not an error.
+Every function takes `config=Config(...)` to look at a copy in another place.

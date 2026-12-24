@@ -1,7 +1,6 @@
 # Installation
 
-`AOTaccess` is a Python package; install from a working copy of the repository
-with `pip`:
+Install from a working copy of the repository:
 
 ```bash
 git clone <repo-url>
@@ -9,45 +8,27 @@ cd aot_access
 pip install -e .
 ```
 
-For tests, linters and the test fixtures:
+Python 3.9 or newer is needed. PyTorch is optional; only
+{meth}`~AOTaccess.subject.AOTSubject.to_torch_dataset` and a few experimental
+readers use it.
+
+For the tests add `[dev]`, for building this site `[docs]`:
 
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[dev,docs]"
 ```
 
-For building this documentation site locally:
+## Where the data are
 
-```bash
-pip install -e ".[docs]"
-cd docs && sphinx-build -b html . _build/html
+On the lab's cluster nothing has to be set up. With a copy of the dataset, give
+its root folder:
+
+```python
+from AOTaccess.config import Config
+from AOTaccess.subject import AOTSubject
+
+sub = AOTSubject(1, config=Config(root_dir="/path/to/dataset"))
 ```
 
-## Where data lives
-
-The package reads the AOT dataset from the lab's shared filesystem. By default
-it resolves every store from {download}`AOTaccess/settings.yml`, which holds
-absolute paths to:
-
-- `glmsingle` — single-trial GLM outputs
-- `preproced` — preprocessed BOLD volumes
-- `bids` — raw BIDS dataset
-- `videos`, `pictures`, `video_annotations` — stimulus assets + annotations
-- `roi` — ROI library (`MANIFEST.yaml`-driven)
-- `localizers` — auxiliary functional-mapping outputs (pRF and friends)
-
-Two ways to override:
-
-1. **Environment variable.** Set `AOT_SETTINGS=/path/to/custom_settings.yml`
-   to point the package at a different settings file.
-2. **Programmatic.** Build a {class}`~AOTaccess.config.Config` with
-   `root_dir=<dataset_root>`; every store is then resolved relative to that
-   one root using the canonical layout
-   ({mod}`AOTaccess.config._RELATIVE_LAYOUT`).
-
-## Requirements
-
-- Python ≥ 3.9
-- `numpy`, `nibabel`, `pandas`, `pyyaml`, `h5py`, `scipy`
-- `torch` is an *optional* dependency, used lazily inside the experimental
-  `_temp_*` methods of {class}`~AOTaccess.stimulus_info_access.StimuliInfoAccess`;
-  the rest of the API loads without it.
+{doc}`../user_guide/config_and_paths` explains the other options and lists the
+folders.
