@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from AOTaccess.config import Config
+from AOTaccess.config import _RELATIVE_LAYOUT, Config
 from AOTaccess.errors import ConfigError
 
 
@@ -49,6 +49,8 @@ def test_root_dir_mode_uses_canonical_layout():
     assert cfg.path("transforms") == Path("/ds/derivatives/transforms")
     assert cfg.path("freesurfer") == Path("/ds/derivatives/freesurfer_AOT")
     assert cfg.path("pycortex") == Path("/ds/derivatives/pycortex")
+    assert cfg.path("anatomy_7t") == Path("/ds/derivatives/anat-7T")
+    assert cfg.path("dataset") == Path("/ds")
 
 
 def test_root_dir_mode_unknown_key_raises():
@@ -75,11 +77,31 @@ def test_env_var_overrides_settings_path(settings_file, monkeypatch):
     assert cfg.path("glmsingle") == Path("/data/glm")
 
 
-def test_packaged_settings_has_required_keys():
-    # the shipped settings.yml must define every store the API uses
+def test_anatomy_root_prefers_the_settings(tmp_path):
+    anatomy = tmp_path / "anat"
+    anatomy.mkdir()
+    settings = tmp_path / "settings.yml"
+    settings.write_text(yaml.safe_dump({"paths": {"anatomy": str(anatomy)}}))
+    assert Config(settings_path=settings).anatomy_root() == anatomy
+
+
+def test_anatomy_root_without_a_settings_entry(settings_file, monkeypatch, tmp_path):
+    monkeypatch.setattr("AOTaccess.config._ANATOMY_ROOTS", (str(tmp_path / "no"), str(tmp_path)))
+    assert Config(settings_path=settings_file).anatomy_root() == tmp_path
+
+
+def test_packaged_settings_and_root_dir_layout_agree(monkeypatch):
+    """Every store has a path in both modes, at the same place in the dataset."""
+    monkeypatch.delenv("AOT_SETTINGS", raising=False)
     cfg = Config()
-    for key in (
-        "glmsingle", "preproced", "bids", "roi", "localizers",
-        "transforms", "freesurfer", "pycortex",
-    ):
-        assert isinstance(cfg.path(key), Path)
+    assert set(cfg.settings["paths"]) == set(_RELATIVE_LAYOUT)
+    relocated = Config(root_dir=cfg.path("dataset"))
+    for store in _RELATIVE_LAYOUT:
+        assert cfg.path(store) == relocated.path(store), store
+
+
+def test_design_settings_store_is_gone():
+    # the design is read from the events files in BIDS
+    for cfg in (Config(), Config(root_dir="/ds")):
+        with pytest.raises(ConfigError):
+            cfg.path("AOTdesignsettings")

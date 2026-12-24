@@ -24,10 +24,11 @@ _SETTINGS_ENV = "AOT_SETTINGS"
 _DEFAULT_SETTINGS = Path(__file__).resolve().parent / "settings.yml"
 
 # Canonical location of each store relative to a dataset root (root_dir mode).
-# A tuple lists candidates tried in order (first existing wins, else the
-# first) — AOTdesignsettings sits at different depths on the VU share and
-# on Snellius.
+# "dataset" is the root itself. Folders inside a store (glmsingle/cifti, ...)
+# are the business of the class that reads them. Every store listed here also
+# needs rules in release/rules.yml.
 _RELATIVE_LAYOUT = {
+    "dataset": ".",
     "glmsingle": "derivatives/glmsingle",
     "preproced": "derivatives/aot_prep",
     "bids": "bids/aot",
@@ -37,17 +38,15 @@ _RELATIVE_LAYOUT = {
     "roi": "derivatives/roi",
     "localizers": "derivatives/localizers",
     "anatomy": "derivatives/anat-3T",
+    "anatomy_7t": "derivatives/anat-7T",
     "transforms": "derivatives/transforms",
     "freesurfer": "derivatives/freesurfer_AOT",
     "pycortex": "derivatives/pycortex",
     "eyetracking": "derivatives/eyetracking",
-    "AOTdesignsettings": (
-        "code/arrow_of_time_experiment/aot/data/experiment/settings/main",
-        "aot/data/experiment/settings/main",
-    ),
 }
 
-# Anatomy roots tried in order — dual-cluster (VU /research, Snellius /projects).
+# Anatomy roots tried in order after the one in settings.yml — dual-cluster
+# (VU /research, Snellius /projects).
 _ANATOMY_ROOTS = (
     "/research/FGB-CognitivePsychology-Knapen/shared/2024/visual/AOT/derivatives/anat-3T",
     "/projects/prjs1914/output/anat-3T",
@@ -89,13 +88,7 @@ class Config:
                     f"No relative layout known for store '{key}' (root_dir mode). "
                     f"Known: {sorted(_RELATIVE_LAYOUT)}"
                 )
-            layout = _RELATIVE_LAYOUT[key]
-            if isinstance(layout, tuple):
-                for candidate in layout:
-                    if (self.root_dir / candidate).exists():
-                        return self.root_dir / candidate
-                return self.root_dir / layout[0]
-            return self.root_dir / layout
+            return self.root_dir / _RELATIVE_LAYOUT[key]
         paths = self.settings.get("paths", {})
         if key not in paths:
             raise ConfigError(
@@ -114,13 +107,16 @@ class Config:
         In ``root_dir`` mode this sits under the dataset root like every
         other store, so a relocated copy (a download of the published
         dataset, say) resolves without touching the cluster. Otherwise it
-        is the first existing root across the known clusters, falling back
-        to the first candidate so the caller gets a meaningful path in the
-        eventual not-found error.
+        is the first existing one of the settings' ``anatomy`` path and the
+        roots on the known clusters, falling back to the first candidate so
+        the caller gets a meaningful path in the eventual not-found error.
         """
         if self.root_dir is not None:
             return self.path("anatomy")
-        for candidate in _ANATOMY_ROOTS:
-            if Path(candidate).exists():
-                return Path(candidate)
-        return Path(_ANATOMY_ROOTS[0])
+        candidates = [Path(root) for root in _ANATOMY_ROOTS]
+        if "anatomy" in self.settings.get("paths", {}):
+            candidates.insert(0, self.path("anatomy"))
+        for candidate in candidates:
+            if candidate.exists():
+                return candidate
+        return candidates[0]

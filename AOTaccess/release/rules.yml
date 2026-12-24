@@ -1,0 +1,379 @@
+# What of the dataset goes public, and what stays behind.
+#
+# The dataset is published whole, in one go. So every file is published unless
+# a rule here gives a reason to leave it out, and a file that no rule covers is
+# "unclassified": `aot-release audit` lists it and fails, so that a new kind of
+# file is looked at by a person before it is published. The anatomy stores name
+# the files they publish one by one, so that new images are reviewed first.
+#
+# How to read it
+#   - Paths are relative to the store's root. In each store the FIRST rule that
+#     matches a file decides; global_rules are tried before the store's own.
+#   - `*` and `?` never cross a `/`, `**/` is any depth, a trailing `/**` is
+#     everything below, `{a,b}` is a choice.
+#   - `publish: <pattern>` or `exclude: <pattern>`; an exclude needs a `why`.
+#   - `prune: true` on an exclude skips the folder without listing it. Use it
+#     only where no earlier rule publishes something inside.
+#   - `ignore_case: true` matches upper and lower case alike.
+#   - `open: <name>`, or a list of names, ties a rule to questions under
+#     open_points.
+#   - The `dataset` store is everything outside the other stores. A folder there
+#     that no rule names is reported as a whole, without listing its contents.
+#
+# How the defaults of open questions were chosen: if only disk space or
+# usefulness is at stake the files are published (they can be left out later);
+# in all other cases they are left out, or held back until reviewed, because
+# publishing cannot be undone.
+version: 1
+
+# Questions a person still has to answer. `default` is what the rules do now.
+# `blocks: true` keeps the files out of the list of publishable files until the
+# point is removed here. Sizes were measured in December 2026.
+open_points:
+  image_review:
+    for: owner
+    blocks: true
+    default: hold back until reviewed
+    question: >
+      Images that the owner still has to review or process before they can be
+      published. A JSON sidecar waits with its image.
+  recording_review:
+    for: owner
+    blocks: true
+    default: hold back until reviewed
+    question: >
+      Raw recordings that the owner still has to review. The gaze data of the main
+      task are also in derivatives/eyetracking, which is published.
+  online_review:
+    for: owner
+    blocks: true
+    default: hold back until reviewed
+    question: >
+      online_behavior.yaml holds single answers and still has to be reviewed. The
+      tables with one row per clip (manifest/online_behavior.tsv, behavior_sdt)
+      are published.
+  scanner_details:
+    for: owner
+    default: publish as they are
+    question: >
+      The shared sidecars at the top of BIDS hold technical fields that nobody
+      needs for an analysis. Remove these fields in the upload copy?
+  internal_paths:
+    for: owner
+    default: publish as they are
+    question: >
+      Files that users need, but that contain paths on our servers. BIDS:
+      events.tsv, metadata.json, expsettings.yml, log.txt and the files of the
+      memory task. JSON files and manifests of glmsingle, localizers,
+      transforms, roi (also under group/) and a few of aot_prep. FreeSurfer:
+      stats, and the headers of volumes and surfaces. Pycortex: some of the
+      surfaces (.gii). Shorten the paths before the upload?
+  empty_phasediff:
+    for: owner
+    default: exclude
+    question: >
+      Every voxel is zero in all 342 NORDIC magnitude images of the phasediff field
+      maps (acq-nordic_run-*_part-mag_phasediff). Make them again, or drop them?
+      New ones then belong under `image_review`.
+  bold_variants:
+    for: owner
+    default: publish all five
+    question: >
+      Each raw run is stored five times: nordicstc (2.0 TiB, the version every
+      derivative was made from), nonnordicstc (1.8 TiB), nordic (1.1 TiB),
+      original magnitude (0.3 TiB) and original phase (0.9 TiB). The two
+      originals are the real raw data; the other two can be recomputed from
+      them. Publish all of them?
+  extra_runs:
+    for: owner
+    default: exclude
+    question: >
+      Runs beyond the ten that were analysed: sub-001 ses-05 run-55 and run-66,
+      sub-003 ses-02 run-11 and ses-04 run-11, sub-004 ses-01 run-01flicker and
+      run-02flicker (35 GiB). GLMsingle never saw them. Leave them out?
+  prf1p6_session:
+    for: owner
+    default: publish
+    question: >
+      sub-003 and sub-007 have a second pRF session, ses-pRF1p6 (77 GiB, runs of
+      191 instead of 340 volumes), that no derivative uses. Is it part of the
+      dataset or a pilot?
+  prf_run_timeseries:
+    for: owner
+    default: publish
+    question: >
+      The pRF store holds every run twice more as steps of its preprocessing
+      (filtered and percent signal change, 173 GiB). They can be recomputed from
+      aot_prep, and the fits used only their median. Keep them?
+  sourcedata:
+    for: owner
+    default: exclude
+    question: >
+      Scanner exports before the conversion to BIDS (1.3 TiB). BIDS holds the
+      same data. Leave them out?
+  stimulus_sources:
+    for: owner
+    default: exclude
+    question: >
+      Source videos and other stimulus material that the experiment did not show
+      in this form: stimuli/raw (330 GiB), HCPmovies (30), cut (26),
+      rescaled_final_explodes (25, single frames of clips), derived (7.5),
+      other_expt_images (0.1). Much of it belongs to others. The clips that were
+      shown are published (stimuli/rescaled_final). Leave the rest out?
+  localizer_stimuli:
+    for: owner
+    default: exclude
+    question: >
+      The clips and textures of the localizer sessions: stimuli/floc_vid_final
+      (0.3 GiB), fLOC_vid (0.5, with a copy of the VPNL fLoc repository) and
+      textures (0.8). They were shown to the participants but are based on the
+      published fLoc stimulus set. May they be published?
+  dl_outputs:
+    for: owner
+    default: exclude
+    question: >
+      DLoutputs (5.6 GiB): model descriptions and embeddings of the clips, from
+      which stimuli/annotations was made. It also holds HCP-movie outputs and a
+      Python environment. Is anything in it worth publishing next to the
+      annotations?
+  atlases:
+    for: owner
+    default: exclude the source atlases, publish the ROIs made from them
+    question: >
+      derivatives/atlases (0.6 GiB) holds copies of atlases by others, which have
+      their own licences and download pages. The ROI store publishes regions
+      derived from them (Wang 2015, Glasser 2016, Rosenke 2021), and its group/
+      folder is close to the atlases themselves. Is that allowed for each?
+  template_subjects:
+    for: owner
+    default: publish fsaverage, exclude the HCP template
+    question: >
+      freesurfer_AOT/fsaverage and pycortex/db/fsaverage (0.8 GiB) are
+      FreeSurfer's template and usually shipped with such data.
+      pycortex/db/hcp_999999* (0.2 GiB) is made from Human Connectome Project
+      data, which has its own terms of use. Right?
+  roi_cifti:
+    for: owner
+    blocks: true
+    default: publish once re-exported
+    question: >
+      roi/group/cifti/*space-fsLR170k*_dlabel.nii hold 64,984 locations, so they
+      are 32k surfaces under a 170k name. They are about to be exported again;
+      remove this point when that is done.
+  quality_reports:
+    for: owner
+    default: exclude
+    question: >
+      QA_display (7.3 GiB of registration and segmentation movies) and mriqc
+      (17 GiB of reports, for fewer than half of the runs, made before the data
+      were complete). Publish either? Not without a review of the content.
+
+# These come before the rules of every store, so nothing in a store can undo them.
+# The first two are a safeguard. Do not narrow them.
+global_rules:
+  - {id: scripts_folders, exclude: "**/scripts/**", ignore_case: true,
+     why: "scripts, saved environments and logs of a pipeline are not data"}
+  - {id: keys_and_environments, exclude: "**/{*.env*,*environ*,*credential*,*secret*,*password*,*api{,?}key*,*.pem,*.key,id_{rsa,dsa,ecdsa,ed25519}*,.netrc}", ignore_case: true,
+     why: "saved environments, and files named like a password or key, never belong in a dataset"}
+  - {id: macos_files, exclude: "**/{.DS_Store,._*}", why: "written by macOS"}
+  - {id: python_files, exclude: "**/{__pycache__,.ipynb_checkpoints}/**", prune: true, why: "Python and Jupyter leftovers"}
+  - {id: job_queue, exclude: "**/.queue/**", prune: true, why: "bookkeeping of the jobs that made the files"}
+  - {id: partial_copies, exclude: "**/.*.nii.gz.??????", why: "unfinished rsync copies; the finished file is next to them"}
+
+stores:
+
+  bids:
+    root: bids/aot
+    rules:
+      - {id: pilot_subjects, exclude: "sub-0{4,5,6,7,8,9}?/**", prune: true,
+         why: "pilots"}
+      - {id: pilot_sessions, exclude: "sub-*/ses-pilot/**", prune: true, why: "pilot session"}
+      - {id: old_anatomy, exclude: "sub-*/ses-3TanatBK/**", prune: true, why: "backup of a 3T session; ses-3Tanat is the one used"}
+      - {id: extra_runs, exclude: "sub-{001/ses-05/func/*_run-{55,66},003/ses-{02,04}/func/*_run-11,004/ses-01/func/*_run-{01flicker,02flicker,11,12}}_*",
+         open: extra_runs, why: "aborted or repeated runs that were never analysed"}
+      - {id: unmatched_physiology, exclude: "sub-*/ses-*/func/*_run--?_scanphyslog.log", why: "physiology of scans that belong to no run"}
+      - {id: anatomy_leftovers, exclude: "sub-*/ses-*/anat/{spm_mask.m,mask_*.nii,*_seg8.mat,mp2rage_pars.json,*_Survey_*,*_WIP_-_*}",
+         why: "masking scripts and their output, survey scans and a second copy of an MP2RAGE"}
+      - {id: fmap_leftovers, exclude: "sub-*/ses-*/fmap/*_nordic_cor.nii.gz", why: "stray output of the conversion"}
+      - {id: empty_phasediff, exclude: "sub-*/ses-*/fmap/*_acq-nordic_run-*_part-mag_phasediff.nii.gz",
+         open: empty_phasediff, why: "every voxel is zero"}
+
+      - {id: dataset_files, publish: "{.bidsignore,README*,CHANGES,LICENSE,dataset_description.json,participants.{tsv,json}}"}
+      - {id: shared_sidecars, publish: "*_{bold,epi,T2starw,UNIT1}.json", open: scanner_details}
+      - {id: run_records, publish: "sub-*/ses-*/func/*_{expsettings.yml,log.txt}", open: internal_paths}
+      - {id: frame_timing, publish: "sub-*/ses-*/func/*_frames.pdf", open: recording_review}
+      - {id: physiology, publish: "sub-*/ses-*/func/*_scanphyslog.log", open: recording_review}
+      - {id: eyetracking, publish: "sub-*/ses-*/{func,beh}/*_eyetrack.edf", open: recording_review}
+      # an image and its sidecar are published together
+      - {id: inplane_pending, publish: "sub-{001/ses-{03,06,07},002/ses-{02,03}}/anat/*_inplaneT2.{nii.gz,json}", open: image_review}
+      - {id: inplane, publish: "sub-*/ses-*/anat/*_inplaneT2.{nii.gz,json}"}
+      - {id: anatomy, publish: "sub-*/ses-*/anat/*.{nii.gz,json}", open: image_review}
+      - {id: phasediff, publish: "sub-*/ses-*/fmap/*_phasediff.{nii.gz,json}", open: image_review}
+      - {id: prf1p6_bold, publish: "sub-*/ses-pRF1p6/func/*_rec-*_bold.{nii.gz,json}", open: [recording_review, prf1p6_session, bold_variants]}
+      - {id: prf1p6_session, publish: "sub-*/ses-pRF1p6/{func,fmap}/*.{nii.gz,tsv,h5}", open: prf1p6_session}
+      - {id: bold, publish: "sub-*/ses-*/func/*_rec-*_bold.{nii.gz,json}", open: [recording_review, bold_variants]}
+      - {id: resting_state, publish: "sub-*/ses-AOTanat/func/*_task-rest_*_bold.nii.gz"}
+      - {id: sbref, publish: "sub-*/ses-*/func/*_sbref.nii.gz"}
+      - {id: design, publish: "sub-*/ses-*/func/*_{events.tsv,responses.tsv,apertures.h5,seqtiming.h5,fix_switches.tsv,fix_events.tsv,fix_event_times.tsv,metadata.json}", open: internal_paths}
+      - {id: memory_task, publish: "sub-*/ses-*/beh/*_task-memory_*_{events.tsv,output.csv}", open: internal_paths}
+      - {id: field_maps, publish: "sub-*/ses-*/fmap/*_epi.{nii.gz,json}"}
+
+  glmsingle:
+    root: derivatives/glmsingle
+    rules:
+      - {id: raw_models, exclude: "per_session/sub-*/ses-*/glmsingle_raw/**", prune: true,
+         why: "GLMsingle's own .npy output (2.7 TiB); the NIfTI files hold the same models"}
+      - {id: fslr_gifti, exclude: "surface/fsLR_*/**", prune: true, why: "superseded by cifti/"}
+      - {id: job_markers, exclude: "per_session/sub-*/ses-*/{done,fit_complete}*.json", why: "written by the jobs to mark that they finished"}
+      - {id: mislabelled_flocdur, exclude: "per_session/sub-*/ses-fLocDur/per_video/{fLoc,Dur}/*_betaszscore.nii.gz",
+         why: "raw betas under a z-score name; they were renamed to *_betas.nii.gz and must not come back"}
+      - {id: internal_notes, exclude: "{WARNING_*.md,*_execution_report_*.md,correction_manifest_*.json,per_session/sub-*/ses-*/{EXCEPTION_NOTE.md,promotion_overlay.json}}",
+         why: "notes on repairs that are finished, full of paths on the cluster"}
+
+      - {id: readme, publish: "README*.md"}
+      - {id: design, publish: "per_session/design/design_sub_*_ses_*_run_*.npy"}
+      - {id: session_maps, publish: "per_session/sub-*/ses-*/space-T1w_res-*/*_model-TYPE?_desc-*.nii.gz"}
+      - {id: session_figures, publish: "per_session/sub-*/ses-*/figures/res-*/*.png"}
+      - {id: session_records, publish: "per_session/sub-*/ses-*/{run_metadata,export_metadata,export_manifest}*.json", open: internal_paths}
+      - {id: flocdur_conditions, publish: "per_session/sub-*/ses-fLocDur/per_video/{condition_map.tsv,{fLoc,Dur}/*_betas.nii.gz}"}
+      - {id: video_betas, publish: "per_video/sub-*/space-T1w_res-*/{fw,rv}/*_desc-????betaszscore.nii.gz"}
+      - {id: condition_betas, publish: "per_video/sub-*/space-T1w_res-*/{condition_map.tsv,{fLoc,Dur}/*_betaszscore.nii.gz}"}
+      - {id: beta_records, publish: "{surface/fsnative_*/{dataset_complete.json,sub-*/ses-*/manifest.json},cifti/{dataset_complete.json,dataset_description.json,sub-*/ses-*/func/*.json}}",
+         open: internal_paths}
+      - {id: fsnative_betas, publish: "surface/fsnative_*/{README.md,sub-*/ses-*/{?h.betas.mgh,trials.tsv}}"}
+      - {id: cifti_betas, publish: "cifti/{README.md,.bidsignore,sub-*/ses-*/func/*.{dscalar.nii,tsv}}"}
+
+  preproced:
+    root: derivatives/aot_prep
+    rules:
+      - {id: gradient_warps, exclude: "grad_nlin/**", prune: true, why: "the same files are in transforms/, under session/grad_nlin/"}
+      - {id: job_logs, exclude: "sub-*/ses-*/qa/**", prune: true, why: "logs of the preprocessing jobs"}
+      - {id: sidecars, publish: "sub-*/ses-*/func/*_space-T1w_res-*.json", open: internal_paths}
+      - {id: bold, publish: "sub-*/ses-*/func/*_space-T1w_res-*.nii.gz"}
+      - {id: inplane, publish: "sub-*/ses-*/anat/**/*_inplaneT2_corrected.nii.gz"}
+
+  anatomy:
+    root: derivatives/anat-3T
+    rules:
+      - {id: scratch, exclude: "sub-*/{temp,logs}/**", prune: true, why: "working files and logs of the anatomy pipeline"}
+      - {id: facemasks, exclude: "sub-*/fiducial/*_facemask.nii.gz", why: "an aid of the anatomy pipeline; not a result"}
+      - {id: pending_images, publish: "sub-{002/fiducial/sub-002_ses-3Tanat_T2w_first-rigid,003/fiducial/sub-003_{ses-AOTanat_acq-3DTSEALL_T2w_fiducial-rigid,ses-3Tanat_T1w_FS_fast_pve_{0,2}}}.nii.gz",
+         open: image_review}
+      - {id: brain_images, publish: "sub-*/fiducial/{sub-*_{FScortexGM{,_dil,_sm},ses-3Tanat_T2w_{brain,brainmask}},res-*/sub-*_T2BM{,_crop,_crop_resampled}}.nii.gz"}
+      - {id: pending_heads, publish: "sub-006/fiducial/**", open: image_review}
+      - {id: heads, publish: "sub-*/fiducial/sub-*_{ses-3Tanat_{T1w2w,T1w_FS,{T1w,T2w}_first-rigid{,_clip4096},T1w_FS_fast_{mixeltype,pve_1,pveseg,seg},T1w_FS_visual_mask},ses-AOTanat_acq-{3DTSEALL_T2w_fiducial-rigid{,_brain},ALL_fiducial-rigid_strip-{inv2,mask,t1map,t1w},ALL_inv-2_part-mag_fiducial-rigid{,_brain,_brain_mask},ALL_part-mag_{T1map,T1w}_fiducial-rigid{,_brain},ALL_part-mag_inv-2_UNIT1_fiducial-rigid{,_dura-proba}}}.nii.gz"}
+
+  anatomy_7t:
+    root: derivatives/anat-7T
+    rules:
+      - {id: images, publish: "sub-*/{T1,T2,qsm,tof,artifact_corrected_raw}/*.nii.gz"}
+      # the maps on the grids of the betas and on the fsnative surface
+      - {id: resampled, publish: "{README.md,sub-*/{res-*/*.{nii.gz,json},fsnative/*.{func.gii,json}}}"}
+
+  freesurfer:
+    root: derivatives/freesurfer_AOT
+    rules:
+      - {id: archives, exclude: "sub-*/sub-*.tar.gz", why: "archived copy of the same subject"}
+      - {id: old_edits, exclude: "sub-*/{surf,mri}/*{.FS-orig,_FS-orig.nii.gz}", why: "before the manual edits; superseded"}
+      - {id: logs, exclude: "sub-*/{touch/**,tmp/**,trash/**,mri/*.log*,mri/transforms/{*.log,bak/**,*.dat~},surf/*.log}",
+         why: "logs, time stamps and working files"}
+      - {id: fsaverage, publish: "fsaverage/**", open: template_subjects}
+      - {id: pending_images, publish: "sub-002/mri/orig/T2raw.mgz", open: image_review}
+      - {id: brain_volumes, publish: "sub-*/mri/{{antsdn.brain,aparc*+aseg,aseg*,brain*,ctrl_pts,filled*,*ribbon,norm,surface.defects,wm*}.mgz,{T1_brain*,T2_brain*,brainmask*,ribbon,tentorium-dura,wm*}.nii.gz}", open: internal_paths}
+      - {id: mri_records, publish: "sub-*/mri/{*.label_intensities.txt,wm*.txt,segment.dat,T2_brain_*.h5,transforms/*.{lta,xfm,m3z,txt,dat*}}", open: internal_paths}
+      - {id: pending_heads, publish: "sub-006/mri/**", open: image_review}
+      - {id: heads, publish: "sub-*/mri/{{T1,T2,T2.norm,T2.prenorm,nu,orig,orig_nu,rawavg,orig/001,orig/T2raw}.mgz,{T1,T12,T2}.nii.gz}", open: internal_paths}
+      - {id: stats, publish: "sub-*/stats/*.stats", open: internal_paths}
+      - {id: surfaces, publish: "sub-*/{surf/{autodet.gw.stats.?h.dat,?h.{area*,autoflatten.*,avg_curv,curv*,defect*,fiducial,fsaverage.sphere.reg,*midthickness.surf.gii,inflated*,jacobian_white,orig*,pial*,qsphere.nofix,smoothwm*,sphere*,sulc,thickness,volume,w-g.pct.mgh,white*}},label/*.{annot,ctab,label}}", open: internal_paths}
+
+  pycortex:
+    root: derivatives/pycortex
+    rules:
+      - {id: receipts, exclude: "*_receipt_*.json", why: "record of a rebuild of the cache"}
+      - {id: hcp_template, exclude: "db/hcp_999999*/**", prune: true, open: template_subjects, why: "made from Human Connectome Project data"}
+      - {id: fsaverage, publish: "db/fsaverage/**", open: template_subjects}
+      - {id: covar_colormaps, exclude: "colormaps/*_covar.png", why: "99 of the 105 are empty files; the other six come with pycortex"}
+      - {id: colormaps, publish: "colormaps/*.png"}
+      - {id: brain_volumes, publish: "db/sub-*/anatomicals/{aseg,raw_wm}.nii.gz"}
+      - {id: pending_head, publish: "db/sub-006/anatomicals/**", open: image_review}
+      - {id: heads, publish: "db/sub-*/anatomicals/raw.nii.gz"}
+      - {id: flatmap_caches, publish: "db/sub-*/cache/*.{npz,ctm,json,svg}"}
+      - {id: surfaces, publish: "db/sub-*/surfaces/*.gii", open: internal_paths}
+      - {id: overlays, publish: "db/sub-*/{overlays.svg,surface-info/*.npz}"}
+      - {id: transforms, publish: "db/sub-*/transforms/*/{matrices.xfm,reference.nii.gz,mask_*.nii.gz}"}
+
+  transforms:
+    root: derivatives/transforms
+    rules:
+      - {id: repair_records, exclude: "sub-*/{ses-*/REPAIR_REQUIRED.json,ses-*/tasks/*/session/grad_nlin/*.tar.gz}", why: "records of a finished repair"}
+      - {id: records, publish: "sub-*/{MNI/*.json,ses-*/{,tasks/*/}func/fireants/*.json}", open: internal_paths}
+      - {id: mni, publish: "sub-*/MNI/*"}
+      - {id: anatomy, publish: "sub-*/ses-*/{,tasks/*/}anat/*.txt"}
+      - {id: anatomy_7t_notes, publish: "sub-*/ses-AOTanat/anat/{README.md,SHA256SUMS}"}
+      - {id: distortion, publish: "sub-*/ses-*/{,tasks/*/}fmap/**/*.nii.gz"}
+      - {id: gradient_warps, publish: "sub-*/ses-*/{,tasks/*/}session/grad_nlin/*.nii.gz"}
+      - {id: motion, publish: "sub-*/ses-*/{,tasks/*/}func/moco/**/*.mat"}
+      - {id: registration, publish: "sub-*/ses-*/{,tasks/*/}func/fireants/*.mat"}
+
+  roi:
+    root: derivatives/roi
+    rules:
+      - {id: backups_and_caches, exclude: "{_backup_*,_logs,_pycortex_cache}/**", prune: true, why: "backup, logs and cache of the ROI toolchain"}
+      - {id: records, publish: "{MANIFEST.yaml,_resources/*.json,sub-*/{fsnative,fsnative_volume,mni_volume,qc}/**/*.json}", open: internal_paths}
+      - {id: resources, publish: "_resources/*"}
+      - {id: group_cifti, publish: "group/cifti/**", open: roi_cifti}
+      - {id: group, publish: "group/**", open: atlases}
+      - {id: subjects, publish: "sub-*/{fsnative,fsnative_volume,mni_volume,qc}/**"}
+
+  localizers:
+    root: derivatives/localizers
+    rules:
+      - {id: prf_backup, exclude: "prf_bu/**", prune: true, why: "old copy of prf"}
+      - {id: prf_run_timeseries, publish: "prf/sub-*/space-T1w/res-*/preprocessing/{psc,filtered}/*.nii.gz", open: prf_run_timeseries}
+      - {id: records, publish: "{{floc,time}/{manifest.yaml,sub-*/space-T1w/res-*/*/*.json},cifti/{dataset_complete.json,dataset_description.json,sub-*/ses-*/func/*.json}}",
+         open: internal_paths}
+      - {id: prf, publish: "prf/{manifest.yaml,sub-*/{design/*,space-T1w/res-*/{fits/**,noise_ceiling/*,preprocessing/{summaries,masks}/*}}}"}
+      - {id: floc, publish: "floc/{README.md,sub-*/{design/*,space-T1w/res-*/{betaseries,masks,statmaps}/*}}"}
+      - {id: time, publish: "time/{README.md,sub-*/{design/*,space-T1w/res-*/{betaseries,masks,statmaps,reliability}/*}}"}
+      - {id: cifti, publish: "cifti/{README.md,.bidsignore,sub-*/ses-*/func/*.{dscalar.nii,dtseries.nii,tsv}}"}
+
+  eyetracking:
+    root: derivatives/eyetracking
+    rules:
+      - {id: dataset_files, publish: "{README.md,dataset_description.json,manifest.yaml,trials.tsv,qc_runs.tsv}"}
+      - {id: runs, publish: "sub-*/ses-*/*_eyetrack.{h5,tsv,json}"}
+
+  videos:
+    root: derivatives/stimuli/rescaled_final
+    rules:
+      - {id: clips, publish: "????_{fw,rv}.mp4"}
+
+  pictures:
+    root: derivatives/stimuli/pictures
+    rules:
+      - {id: stills, publish: "????_{fw,rv}.png"}
+
+  video_annotations:
+    root: derivatives/stimuli/annotations
+    rules:
+      - {id: stray_frames, exclude: "????_{fw,rv}.mp4/object_detection/*/frame_*.png", why: "single frames left behind by one detection run"}
+      - {id: manifests, publish: "manifest/*.{yml,yaml,tsv,md}"}
+      - {id: online_behaviour, publish: "????_{fw,rv}.mp4/behavior/**", open: online_review}
+      - {id: annotations, publish: "????_{fw,rv}.mp4/**"}
+
+  dataset:
+    root: "."
+    rules:
+      - {id: version_control, exclude: "{.git,.vscode}/**", prune: true, why: "repository and editor settings of the shared folder"}
+      - {id: private, exclude: "private/**", prune: true, why: "kept private by the owner"}
+      - {id: sourcedata, exclude: "sourcedata/**", prune: true, open: sourcedata, why: "scanner exports; converted to BIDS"}
+      - {id: working_folders, exclude: "{temp,derivatives/logs}/**", prune: true, why: "working files and logs"}
+      - {id: analysis_views, exclude: "analysis_views/**", prune: true, why: "the GLMsingle results once more under an older layout"}
+      - {id: bids_filters, exclude: "bids/bidsfilter*.json", why: "job settings of an earlier preprocessing"}
+      - {id: quality_reports, exclude: "derivatives/{QA_display,mriqc}/**", prune: true, open: quality_reports, why: "quality control, partly of data that were replaced since"}
+      - {id: atlases, exclude: "derivatives/atlases/**", prune: true, open: atlases, why: "copies of atlases published by others"}
+      - {id: dl_outputs, exclude: "derivatives/DLoutputs/**", prune: true, open: dl_outputs, why: "the published form of this is stimuli/annotations"}
+      - {id: stimulus_sources, exclude: "derivatives/stimuli/{raw,cut,derived,HCPmovies,other_expt_images,rescaled_final_explodes}/**", prune: true,
+         open: stimulus_sources, why: "not shown in this form; much of it belongs to others"}
+      - {id: localizer_stimuli, exclude: "derivatives/stimuli/{fLOC_vid,floc_vid_final,textures}/**", prune: true,
+         open: localizer_stimuli, why: "based on the stimulus set of others"}

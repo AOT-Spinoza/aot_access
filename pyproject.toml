@@ -50,9 +50,12 @@ docs = [
     "matplotlib",
 ]
 
+[project.scripts]
+aot-release = "AOTaccess.release.cli:main"
+
 [tool.setuptools]
-packages = ["AOTaccess"]
-package-data = { AOTaccess = ['settings.yml', 'temp/*.ipynb'] }
+packages = ["AOTaccess", "AOTaccess.release"]
+package-data = { AOTaccess = ['settings.yml', 'temp/*.ipynb'], "AOTaccess.release" = ['rules.yml'] }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
