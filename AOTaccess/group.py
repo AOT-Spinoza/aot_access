@@ -4,7 +4,8 @@ Build from a list of subject ids (or pre-built ``AOTSubject`` instances) sharing
 one ``Config``. Methods return per-subject dicts keyed by the subject id,
 suitable for cross-subject encoding/decoding work. Brain masks and ROI voxel
 counts differ across subjects, so the returned dict's values aren't
-broadcastable; iterate per-subject or do your own alignment.
+broadcastable; iterate per-subject or do your own alignment. The exception is
+``space="fsLR"``, where all subjects share one set of locations.
 """
 
 from AOTaccess.config import Config
@@ -90,45 +91,53 @@ class AOTGroup:
         }
 
     def get_betas(self, ses, roi=None, mask=None, nc_threshold=None,
-                  nc_direction="fw"):
-        """``{sub: (n_trials, n_voxels)}`` session betas across the cohort.
+                  nc_direction="fw", **kwargs):
+        """``{sub: (n_trials, n_locations)}`` session betas across the cohort.
 
-        Trial counts are the same per session across subjects; voxel counts
-        differ (each subject has its own brain mask / ROI overlap).
+        ``**kwargs`` are the keywords of :meth:`AOTSubject.get_betas`
+        (``space``, ``hemi``, ``structure``, ``atlas``, ``zscore``). Trial
+        counts are the same per session across subjects. Location counts
+        differ in T1w and fsnative; with ``space="fsLR"`` every column is the
+        same place in every subject, so the arrays can be stacked.
         """
         return {
             sub: s.get_betas(ses, roi=roi, mask=mask,
-                             nc_threshold=nc_threshold, nc_direction=nc_direction)
+                             nc_threshold=nc_threshold, nc_direction=nc_direction,
+                             **kwargs)
             for sub, s in self.subjects.items()
         }
 
     def get_video_betas(self, video, direction="fw", roi=None, mask=None,
-                        average_repeats=True):
+                        average_repeats=True, **kwargs):
         """``{sub: betas}`` per-video betas across the cohort.
 
-        Shape per subject: ``(2, n_voxels)`` or ``(n_voxels,)`` if
-        ``average_repeats=True``.
+        Shape per subject: ``(2, n_locations)`` or ``(n_locations,)`` if
+        ``average_repeats=True``. ``**kwargs`` as in :meth:`get_betas`.
         """
         return {
             sub: s.get_video_betas(
                 video, direction=direction, roi=roi, mask=mask,
-                average_repeats=average_repeats,
+                average_repeats=average_repeats, **kwargs,
             )
             for sub, s in self.subjects.items()
         }
 
-    def get_run_betas(self, ses, run, roi=None, mask=None):
-        """``{sub: (n_stim_trials, n_voxels)}`` run-composed betas per subject."""
+    def get_run_betas(self, ses, run, roi=None, mask=None, **kwargs):
+        """``{sub: (n_stim_trials, n_locations)}`` one run's betas per subject.
+
+        ``**kwargs`` as in :meth:`get_betas`.
+        """
         return {
-            sub: s.get_run_betas(ses, run, roi=roi, mask=mask)
+            sub: s.get_run_betas(ses, run, roi=roi, mask=mask, **kwargs)
             for sub, s in self.subjects.items()
         }
 
-    def get_noise_ceiling(self, ses, direction="fw", roi=None, mask=None):
+    def get_noise_ceiling(self, ses, direction="fw", roi=None, mask=None,
+                          atlas="wang_2015"):
         """``{sub: (n_voxels,)}`` per-session noise ceiling per subject."""
         return {
             sub: s.get_noise_ceiling(
-                ses, direction=direction, roi=roi, mask=mask,
+                ses, direction=direction, roi=roi, mask=mask, atlas=atlas,
             )
             for sub, s in self.subjects.items()
         }

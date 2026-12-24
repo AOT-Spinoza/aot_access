@@ -17,6 +17,7 @@ import nibabel as nib
 
 from AOTaccess.config import Config
 from AOTaccess.errors import DataNotFoundError
+from AOTaccess.grayordinates import Grayordinates
 
 
 # User-facing volume-space label -> ROI manifest template-key prefix.
@@ -52,6 +53,10 @@ _SURFACE_SPACES = {"fsnative", "fsaverage"}
 # hardcoded default cannot be right everywhere.
 _PREFERRED_RES = "2p0mm"
 _PREFERRED_CONS = "balanced"
+
+# Vertices per hemisphere of the fsLR mesh each CIFTI density label stands for.
+_FSLR_VERTICES = {"32k": 32492, "170k": 59292}
+_N_GRAYORDINATES_170K = 170494
 
 
 def _resolve_volume_space(space):
@@ -547,17 +552,16 @@ class ROIAccess:
                            space="fsnative"):
         """Path to a per-ROI surface label (.label.gii).
 
-        ``space`` is 'fsnative' (atlas-specific) or 'fsaverage'. The
-        fsaverage template is hardcoded to the hand-drawn ``manual``
-        atlas, which carries no ROIs in the current build — so fsaverage
-        labels do not resolve for any subject yet, and ``atlas`` is
-        ignored for that space.
+        ``space`` is 'fsnative' or 'fsaverage'. The fsaverage template of the
+        current manifest names one fixed atlas (``manual``, not built yet), so
+        ``atlas`` has no effect there until the template takes it.
         """
-        if space == "fsaverage":
-            return self.resolve("fsaverage_surface_label",
-                                sub=sub, roi=roi, hemi=hemi)
-        return self.resolve("fsnative_surface_label",
-                            sub=sub, roi=roi, hemi=hemi, atlas=atlas)
+        key = "fsaverage_surface_label" if space == "fsaverage" else "fsnative_surface_label"
+        params = dict(sub=sub, roi=roi, hemi=hemi, atlas=atlas)
+        template = self.manifest["path_templates"].get(key, {})
+        if "atlas" not in template.get("parameters", ["atlas"]):
+            del params["atlas"]
+        return self.resolve(key, **params)
 
     def read_surface_label(self, sub, roi, hemi, atlas="wang_2015",
                            space="fsnative"):
@@ -641,8 +645,68 @@ class ROIAccess:
         return self.resolve(key, atlas=atlas)
 
     def read_cifti_dlabel(self, atlas="wang_2015", den="32k"):
-        """Load a CIFTI dlabel as a ``nibabel.cifti2.Cifti2Image``."""
+        """Load a CIFTI dlabel as a ``nibabel.cifti2.Cifti2Image``.
+
+        Raises ValueError when the file is not on the mesh its density label
+        promises: files named 170k have been exported on the 32k surfaces, and
+        their locations do not correspond to those of the 170k betas.
+        """
         path = self.cifti_dlabel_path(atlas, den)
         if not path.exists():
             raise DataNotFoundError(f"CIFTI dlabel not found: {path}")
-        return nib.load(path)
+        img = nib.load(path)
+        meshes = set(img.header.get_axis(1).nvertices.values())
+        if den in _FSLR_VERTICES and meshes != {_FSLR_VERTICES[den]}:
+            raise ValueError(self._dlabel_mismatch(path, img, den))
+        return img
+
+    @staticmethod
+    def _dlabel_mismatch(path, img, den="170k"):
+        """Message for a label file whose locations are not those of the betas."""
+        meshes = sorted(set(img.header.get_axis(1).nvertices.values()))
+        found = ", ".join(f"{n:,}" for n in meshes) or "no"
+        return (
+            f"{path} does not hold {den} data: it has {img.shape[1]:,} locations "
+            f"({found} surface vertices per hemisphere), while the 170k betas have "
+            f"{_N_GRAYORDINATES_170K:,} ({_FSLR_VERTICES['170k']:,} vertices per hemisphere "
+            f"before the medial wall is left out). "
+            f"aot_roi must re-export this file on the {den} mesh."
+        )
+
+    def read_cifti_mask(self, rois, grayordinates, atlas="wang_2015"):
+        """Which 170k grayordinates lie in any of ``rois``, as a boolean array.
+
+        Each location is looked up in the atlas's 170k dlabel by its surface
+        vertex or voxel, so the label file may keep the medial wall or leave
+        subcortex out; what it does not cover counts as unlabelled.
+
+        Parameters:
+            rois (list[str]): ROI names as in :meth:`atlas_rois`.
+            grayordinates (Grayordinates): The locations of the betas.
+        """
+        path = self.cifti_dlabel_path(atlas, "170k")
+        img = self.read_cifti_dlabel(atlas, "170k")
+        keys = np.asarray(img.dataobj)[0]
+        source = Grayordinates(img.header.get_axis(1))
+
+        labels = np.zeros(len(grayordinates))
+        for name in grayordinates.structures:
+            if name not in source.structures:
+                continue
+            here, there = grayordinates.select(name), source.select(name)
+            if name.startswith("CORTEX_"):
+                hemi = name[len("CORTEX_"):]
+                on_mesh = np.nan_to_num(source.to_mesh(keys, hemi))
+                labels[here] = on_mesh[grayordinates.vertices(hemi)]
+            elif grayordinates.axis[here] == source.axis[there]:
+                labels[here] = keys[there]
+            else:
+                raise ValueError(self._dlabel_mismatch(path, img))
+
+        # The manifest writes '_' where the source atlas has '-' (mFus-faces).
+        table = img.header.get_axis(0).label[0]
+        key_of = {name.replace("-", "_"): key for key, (name, _) in table.items() if key != 0}
+        missing = [roi for roi in rois if roi.replace("-", "_") not in key_of]
+        if missing:
+            raise DataNotFoundError(f"ROIs {missing} are not in {path}; it holds {sorted(key_of)}")
+        return np.isin(labels, [key_of[roi.replace("-", "_")] for roi in rois])

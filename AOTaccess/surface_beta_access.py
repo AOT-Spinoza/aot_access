@@ -1,27 +1,22 @@
-"""Read-only access to fsnative surface betas and their trial metadata.
+"""The fsnative surface betas of the main task and their trial tables.
 
-Example::
+One pair of MGH files per session on the subject's own FreeSurfer surfaces, in
+raw percent signal change::
 
-    from AOTaccess.surface_beta_access import SurfaceBetaAccess
-    surface = SurfaceBetaAccess()  # or root_dir='/path/to/surface/store'
-    proxy = surface.read_betas(3, 1, 'lh', as_proxy=True)
-    betas = surface.read_betas(3, 1, 'lh')  # (vertices, 720)
-    trials = surface.read_trials(3, 1)  # list of TSV dictionaries
+    surface = SurfaceBetaAccess()
+    left = surface.read_betas(3, 1, "L")                     # (vertices, 720)
+    three = surface.read_betas(3, 1, "L", trials=[0, 5, 9])  # (vertices, 3)
+    trials = surface.read_trials(3, 1)                       # 720 dictionaries
 
-``root_dir`` is the directory containing ``sub-*`` directories, not the
-whole AOT dataset. Every read checks manifest completeness and identity. By
-default it also streams all three output files to check size and SHA256; pass
-``verify=False`` at construction to skip those expensive integrity checks.
-The manifest is not a cryptographic signature, and files must not be modified
-concurrently with reading. No files are written by this module.
+NaNs and zeros are passed on as stored. MGH is only a container here: its
+affine is not surface geometry; take vertices and faces from the FreeSurfer
+surfaces. The betas were sampled from the 1.25 mm GLMsingle volumes.
 
-A proxy is nibabel's native four-dimensional (vertices, 1, 1, 720) dataobj;
-materialized arrays are two-dimensional. NaNs and zeros are not masked or
-changed. MGH is used as a container, and its affine is *not* surface geometry;
-obtain vertices and topology from the corresponding FreeSurfer surfaces.
+Every read checks that the session's manifest is complete and belongs to the
+subject and session asked for. With ``verify=True`` the size and SHA256 of the
+file being read are checked against that manifest too. No files are written.
 """
 
-import csv
 import hashlib
 import json
 from pathlib import Path
@@ -30,123 +25,143 @@ import re
 import nibabel as nib
 import numpy as np
 
+from AOTaccess.cifti_access import read_trial_rows, take_betas
+from AOTaccess.config import Config
 from AOTaccess.errors import DataNotFoundError
+from AOTaccess.grayordinates import normalize_hemi
 from AOTaccess.naming import fmt_ses, fmt_sub
 
 
-DEFAULT_ROOT = Path(
-    "/research/FGB-CognitivePsychology-Knapen/shared/2024/visual/AOT/"
-    "derivatives/glmsingle/surface/"
-    "fsnative_res-1p25mm_projfrac-avg-0-1-0p1_trilinear_v1"
-)
+_STORE = "surface/fsnative_res-1p25mm_projfrac-avg-0-1-0p1_trilinear_v1"
 _OUTPUTS = ("lh.betas.mgh", "rh.betas.mgh", "trials.tsv")
+_N_TRIALS = 720
 
 
 class SurfaceBetaAccess:
-    """Accessor for one surface-beta store; no export or geometry operations.
+    """Reads the fsnative main-task betas."""
 
-    Args:
-        root_dir: Store root containing ``sub-*/ses-*``. Defaults to the
-            shared fsnative 1.25 mm projfrac-avg store.
-        verify: Verify size and SHA256 of *all* outputs on each read (default
-            True). False still requires a complete, matching manifest.
-    """
-
-    def __init__(self, root_dir=None, verify=True):
-        self.root_dir = Path(root_dir) if root_dir is not None else DEFAULT_ROOT
+    def __init__(self, root_dir=None, config=None, verify=False):
+        """
+        Parameters:
+            root_dir: A dataset root, as for every other access class. The
+                folder that directly holds the ``sub-*`` directories of this
+                store is recognised and accepted too.
+            config (Config): An explicit Config; takes precedence over root_dir.
+            verify (bool): Check size and SHA256 of each file that is read.
+        """
+        self.config = config if config is not None else Config(root_dir=root_dir)
+        self.surface_dir = self.config.path("glmsingle") / _STORE
+        if config is None and root_dir is not None and not self.surface_dir.is_dir():
+            if any(Path(root_dir).glob("sub-*")):
+                self.surface_dir = Path(root_dir)
         self.verify = verify
+        self._n_vertices = {}
 
     def get_session_dir_path(self, sub, ses):
         """Return the path for a subject and session, without reading files."""
         sub_id, ses_id = fmt_sub(sub), fmt_ses(ses)
-        if not re.fullmatch(r"[A-Za-z0-9]+", sub_id) or not re.fullmatch(
-            r"[A-Za-z0-9]+", ses_id
-        ):
+        if not re.fullmatch(r"[A-Za-z0-9]+", sub_id) or not re.fullmatch(r"[A-Za-z0-9]+", ses_id):
             raise ValueError("Invalid subject or session identifier")
-        return self.root_dir / f"sub-{sub_id}" / f"ses-{ses_id}"
+        return self.surface_dir / f"sub-{sub_id}" / f"ses-{ses_id}"
 
     @staticmethod
-    def _hemi(hemi):
-        if hemi not in ("lh", "rh"):
-            raise ValueError("hemi must be 'lh' or 'rh'")
-        return hemi
+    def _betas_name(hemi):
+        return "lh.betas.mgh" if normalize_hemi(hemi) == "L" else "rh.betas.mgh"
 
     def get_betas_path(self, sub, ses, hemi):
-        """Return the MGH path for ``hemi`` ('lh' or 'rh')."""
-        return self.get_session_dir_path(sub, ses) / f"{self._hemi(hemi)}.betas.mgh"
+        """Return the MGH path for ``hemi`` ('L'/'R' or 'lh'/'rh')."""
+        return self.get_session_dir_path(sub, ses) / self._betas_name(hemi)
+
+    def n_vertices(self, sub, hemi):
+        """Vertices of one of the subject's hemispheres, from its first session (cached)."""
+        name = self._betas_name(hemi)
+        key = (fmt_sub(sub), name)
+        if key not in self._n_vertices:
+            sub_dir = self.surface_dir / f"sub-{fmt_sub(sub)}"
+            paths = sorted(sub_dir.glob(f"ses-*/{name}"))
+            if not paths:
+                raise DataNotFoundError(f"No surface betas found: {sub_dir}/ses-*/{name}")
+            self._n_vertices[key] = nib.load(paths[0]).shape[0]
+        return self._n_vertices[key]
 
     def read_manifest(self, sub, ses):
-        """Read and validate the session manifest and, optionally, all outputs.
+        """Read the session manifest and check its identity and completeness.
 
-        Raises ValueError for incomplete/mismatched manifests or corrupt files,
-        and DataNotFoundError for missing files. Inputs listed by the exporter
-        are provenance only and are not opened or verified.
+        Raises ValueError for an incomplete or mismatched manifest. Inputs
+        listed by the exporter are provenance only and are not opened.
         """
         directory = self.get_session_dir_path(sub, ses)
         path = directory / "manifest.json"
-        try:
-            with path.open(encoding="utf-8") as f:
-                manifest = json.load(f)
-        except FileNotFoundError as exc:
-            raise DataNotFoundError(f"Surface manifest not found: {path}") from exc
+        if not path.exists():
+            raise DataNotFoundError(f"Surface manifest not found: {path}")
+        with open(path, encoding="utf-8") as f:
+            manifest = json.load(f)
         if not isinstance(manifest, dict):
             raise ValueError(f"Invalid surface manifest: {path}")
         identity = manifest.get("identity")
-        if not isinstance(identity, dict) or identity.get("subject") != directory.parent.name or identity.get("session") != directory.name:
+        if (
+            not isinstance(identity, dict)
+            or identity.get("subject") != directory.parent.name
+            or identity.get("session") != directory.name
+        ):
             raise ValueError(f"Surface manifest identity mismatch: {path}")
         outputs = manifest.get("outputs")
         if not isinstance(outputs, dict):
             raise ValueError(f"Incomplete surface manifest outputs: {path}")
         for name in _OUTPUTS:
             entry = outputs.get(name)
-            if (not isinstance(entry, dict)
+            if (
+                not isinstance(entry, dict)
                 or type(entry.get("size_bytes")) is not int
                 or entry["size_bytes"] <= 0
                 or not isinstance(entry.get("sha256"), str)
-                or re.fullmatch(r"[0-9a-f]{64}", entry["sha256"]) is None):
+                or re.fullmatch(r"[0-9a-f]{64}", entry["sha256"]) is None
+            ):
                 raise ValueError(f"Incomplete surface manifest output {name}: {path}")
-            output = directory / name
-            if not output.is_file():
-                raise DataNotFoundError(f"Surface output not found: {output}")
-            if self.verify:
-                if output.stat().st_size != entry["size_bytes"]:
-                    raise ValueError(f"Surface output size mismatch: {output}")
-                digest = hashlib.sha256()
-                with output.open("rb") as f:
-                    for block in iter(lambda: f.read(1024 * 1024), b""):
-                        digest.update(block)
-                if digest.hexdigest() != entry["sha256"]:
-                    raise ValueError(f"Surface output SHA256 mismatch: {output}")
         return manifest
 
-    def read_betas(self, sub, ses, hemi, as_proxy=False):
-        """Read one hemisphere as (vertices, 720), or a native nibabel proxy.
+    def _checked_path(self, sub, ses, name):
+        """Path of one output, after the manifest (and optional checksum) checks."""
+        entry = self.read_manifest(sub, ses)["outputs"][name]
+        path = self.get_session_dir_path(sub, ses) / name
+        if not path.is_file():
+            raise DataNotFoundError(f"Surface output not found: {path}")
+        if self.verify:
+            if path.stat().st_size != entry["size_bytes"]:
+                raise ValueError(f"Surface output size mismatch: {path}")
+            digest = hashlib.sha256()
+            with open(path, "rb") as f:
+                for block in iter(lambda: f.read(1024 * 1024), b""):
+                    digest.update(block)
+            if digest.hexdigest() != entry["sha256"]:
+                raise ValueError(f"Surface output SHA256 mismatch: {path}")
+        return path
 
-        A proxy has shape (vertices, 1, 1, 720); slice it as
-        ``proxy[:, 0, 0, :]``. Invalid MGH shapes are rejected in both modes.
+    def read_betas(self, sub, ses, hemi, as_proxy=False, trials=None, vertices=None):
+        """Read one hemisphere as float32 ``(vertices, trials)``.
+
+        Parameters:
+            hemi (str): ``'L'``/``'R'`` or ``'lh'``/``'rh'``.
+            as_proxy (bool): Return nibabel's lazy ``(vertices, 1, 1, 720)``
+                array proxy instead; slice it as ``proxy[:, 0, 0, :]``.
+            trials: Which of the 720 trials, as zero-based frame numbers in
+                the order wanted (or a boolean array). Default all.
+            vertices (bool array): Which vertices. Default all.
         """
-        path = self.get_betas_path(sub, ses, hemi)
-        self.read_manifest(sub, ses)
-        img = nib.load(str(path))
-        shape = img.shape
-        if len(shape) != 4 or shape[0] <= 0 or shape[1:] != (1, 1, 720):
-            raise ValueError(f"Invalid surface beta shape {shape}: {path}")
+        if as_proxy and (trials is not None or vertices is not None):
+            raise ValueError("A proxy covers the whole file; slice it instead of passing trials/vertices")
+        path = self._checked_path(sub, ses, self._betas_name(hemi))
+        img = nib.load(path)
+        if len(img.shape) != 4 or img.shape[0] <= 0 or img.shape[1:] != (1, 1, _N_TRIALS):
+            raise ValueError(f"Invalid surface beta shape {img.shape}: {path}")
         if as_proxy:
             return img.dataobj
-        return np.asanyarray(img.dataobj)[:, 0, 0, :]
+        return take_betas(np.asanyarray(img.dataobj)[:, 0, 0, :].T, trials, vertices).T
 
     def read_trials(self, sub, ses):
         """Return 720 TSV rows as dictionaries of strings in frame order."""
-        directory = self.get_session_dir_path(sub, ses)
-        self.read_manifest(sub, ses)
-        path = directory / "trials.tsv"
-        with path.open(newline="", encoding="utf-8") as f:
-            reader = csv.DictReader(f, delimiter="\t")
-            if not reader.fieldnames or "frame_index_zero_based" not in reader.fieldnames:
-                raise ValueError(f"Invalid surface trial table header: {path}")
-            rows = list(reader)
-        if len(rows) != 720 or any(
-            row.get("frame_index_zero_based") != str(i) for i, row in enumerate(rows)
-        ):
-            raise ValueError(f"Invalid surface trial frame order or count: {path}")
+        path = self._checked_path(sub, ses, "trials.tsv")
+        rows = read_trial_rows(path)
+        if len(rows) != _N_TRIALS:
+            raise ValueError(f"Expected {_N_TRIALS} trials, found {len(rows)}: {path}")
         return rows

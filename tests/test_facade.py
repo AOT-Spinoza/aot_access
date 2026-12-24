@@ -1,5 +1,6 @@
 """Tests for the AOTAccess facade."""
 
+import numpy as np
 import pytest
 
 from AOTaccess.aot_access import AOTAccess
@@ -29,6 +30,18 @@ def test_extract_betas_in_roi(aot_config):
     betas = a.extract_betas_in_roi(1, 1, "V1v")
     assert betas.ndim == 2
     assert betas.shape[0] > 0
+
+
+@pytest.mark.cluster
+def test_read_betas_from_video(aot_config):
+    """The per-video files hold z-scores; the facade used to ask for raw ones."""
+    a = AOTAccess(config=aot_config)
+    both = a.read_betas_from_video(1, 1, direction="rv")
+    assert both.shape == (2, 69, 81, 86)
+    subject = a.subject(1)
+    np.testing.assert_array_equal(
+        both[:, subject.get_roi_mask("V1v")], subject.get_video_betas(1, "rv", roi="V1v")
+    )
 
 
 @pytest.mark.cluster

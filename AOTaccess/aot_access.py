@@ -80,7 +80,10 @@ class AOTAccess:
         resolution: str = "2p0mm",
     ):
         """
-        Read beta values for a specific video.
+        Read the z-scored betas of a specific video, ``(2, X, Y, Z)``.
+
+        The per-video files hold z-scores only. For raw percent signal change
+        use ``subject(sub).get_video_betas(video, zscore=False)``.
         """
         return self.glmsingle_access.read_video_betas(
             sub=sub,
@@ -88,6 +91,7 @@ class AOTAccess:
             direction=direction,
             glmtype=glmtype,
             resolution=resolution,
+            zscore=True,
         )
 
     def read_R2_from_session(

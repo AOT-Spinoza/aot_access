@@ -54,6 +54,17 @@ def test_resolve_roi_query_rejects_bad_type():
         _stub_subject()._resolve_roi_query(123, "demo")
 
 
+def test_trial_data_hands_over_to_the_builder(monkeypatch):
+    from AOTaccess import trial_data
+
+    monkeypatch.setattr(
+        trial_data, "build_trial_data", lambda subject, gaze, behavior: (subject, gaze, behavior)
+    )
+    s = _stub_subject()
+    assert s.trial_data() == (s, True, True)
+    assert s.trial_data(gaze=False, behavior=False) == (s, False, False)
+
+
 # ----- cluster integration tests --------------------------------------------
 
 
@@ -112,6 +123,14 @@ def test_trial_table_structure(sub1):
     assert grouped["min"].eq(0).all()
     assert grouped["max"].eq(1).all()
     assert grouped["count"].eq(2).all()
+    # the numbers that link a trial to events.tsv and to its row of the betas
+    first = sub1.bids.read_events_tsv(1, 3, 2)
+    movies = [e for e in first if e["event_type"] == "movie"]
+    rows = sub1.trial_info(ses=3, run=2)
+    assert rows.trial_nr.tolist() == [int(e["trial_nr"]) for e in movies]
+    assert t[t.is_blank].beta_index.isna().all()
+    for _, shown in stim.groupby("ses"):
+        assert shown.beta_index.tolist() == list(range(720))
 
 
 @pytest.mark.cluster
@@ -144,7 +163,7 @@ def test_sessions_for_video(sub1):
     v = sub1.videos(direction="fw")[0]
     sessions = sub1.sessions_for_video(v, direction="fw")
     assert all(isinstance(s, int) for s in sessions)
-    # Two chronological appearances — same or two distinct sessions.
+    # Two chronological appearances, in practice always in one session.
     appearances = sub1.trial_table().query(
         "video == @v and direction == 'fw'"
     )

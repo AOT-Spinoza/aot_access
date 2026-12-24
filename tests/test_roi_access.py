@@ -1,9 +1,14 @@
 """Tests for ROIAccess — manifest discovery, path resolution and reads."""
 
+import nibabel as nib
+import numpy as np
 import pytest
+import yaml
+from nibabel.cifti2 import BrainModelAxis, LabelAxis
 
 from AOTaccess.roi_access import ROIAccess
 from AOTaccess.errors import DataNotFoundError
+from AOTaccess.grayordinates import Grayordinates
 
 
 def test_discovery_from_synthetic_manifest(synthetic_roi):
@@ -157,7 +162,6 @@ def test_provenance_and_build_status(synthetic_roi):
 
 def test_build_status_absent_from_older_manifests(synthetic_roi):
     """A manifest predating the 1.1.0 keys must not raise."""
-    import yaml
     path = synthetic_roi / "derivatives/roi/MANIFEST.yaml"
     manifest = yaml.safe_load(path.read_text())
     del manifest["build_status"]
@@ -285,3 +289,122 @@ def test_cifti_dlabel_rejects_bad_density(aot_config):
     r = ROIAccess(config=aot_config)
     with pytest.raises(ValueError):
         r.cifti_dlabel_path(atlas="wang_2015", den="64k")
+
+
+# ----- 170k label files ------------------------------------------------------
+
+
+def _voxels(name, ijk):
+    return BrainModelAxis(name=name, voxel=np.array(ijk), affine=np.eye(4), volume_shape=(4, 4, 4))
+
+
+def _cortex(left, right, n_vertices=59292):
+    return (
+        BrainModelAxis.from_surface(left, n_vertices, name="CortexLeft")
+        + BrainModelAxis.from_surface(right, n_vertices, name="CortexRight")
+    )
+
+
+@pytest.fixture
+def write_dlabel(synthetic_roi):
+    """Writes the 170k label file of one atlas and adds the atlas to the manifest."""
+    path = synthetic_roi / "derivatives/roi/MANIFEST.yaml"
+    manifest = yaml.safe_load(path.read_text())
+    for den in ("32k", "170k"):
+        manifest["path_templates"][f"cifti_{den}_dlabel"] = {
+            "template": f"group/{{atlas}}_{den}.dlabel.nii", "parameters": ["atlas"],
+        }
+
+    def write(atlas, axis, keys, table, den="170k"):
+        manifest["atlases"][atlas] = {"rois": list(table.values())}
+        path.write_text(yaml.safe_dump(manifest))
+        labels = {0: ("???", (0, 0, 0, 0)), **{k: (n, (1, 0, 0, 1)) for k, n in table.items()}}
+        out = synthetic_roi / f"derivatives/roi/group/{atlas}_{den}.dlabel.nii"
+        out.parent.mkdir(exist_ok=True)
+        data = np.asarray(keys, dtype=np.float32)[None]
+        nib.save(nib.Cifti2Image(data, (LabelAxis(["atlas"], [labels]), axis)), str(out))
+        return synthetic_roi
+
+    return write
+
+
+def test_170k_label_file_on_the_32k_mesh_is_refused(write_dlabel):
+    axis = _cortex(np.arange(32492), np.arange(32492), 32492)
+    keys = np.ones(64984)
+    write_dlabel("demo", axis, keys, {1: "A"}, den="32k")
+    r = ROIAccess(root_dir=write_dlabel("demo", axis, keys, {1: "A"}))
+    with pytest.raises(ValueError, match="demo_170k.*64,984 .*170,494 .*aot_roi must re-export"):
+        r.read_cifti_dlabel("demo", den="170k")
+    assert r.read_cifti_dlabel("demo", den="32k").shape == (1, 64984)
+
+
+def test_170k_labels_are_matched_by_vertex_and_voxel(write_dlabel):
+    """The label file has other locations, in another order, than the betas."""
+    space = Grayordinates(
+        _cortex([1, 5, 40000], [0, 5]) + _voxels("THALAMUS_LEFT", [[1, 0, 0], [1, 0, 1]])
+        + _voxels("BRAIN_STEM", [[0, 0, 0]])
+    )
+    axis = _voxels("THALAMUS_LEFT", [[1, 0, 0], [1, 0, 1]]) + _cortex([0, 1, 5, 6], [5, 6])
+    root = write_dlabel("manual_retinotopy", axis, [0, 2, 1, 1, 2, 1, 2, 1], {1: "V1", 2: "hV-4"})
+    r = ROIAccess(root_dir=root)
+    # betas order: L1 L5 L40000 R0 R5 thalamus thalamus brainstem
+    def mask(*rois):
+        return r.read_cifti_mask(rois, space, atlas="manual_retinotopy").tolist()
+
+    assert mask("V1") == [True, False, False, False, False, False, False, False]
+    assert mask("hV_4") == [False, True, False, False, True, False, True, False]
+    assert mask("V1", "hV-4") == [True, True, False, False, True, False, True, False]
+    with pytest.raises(DataNotFoundError, match="V9.*manual_retinotopy_170k"):
+        mask("V1", "V9")
+    with pytest.raises(DataNotFoundError, match="[?]"):
+        mask("???")                                           # the background is not an ROI
+
+    other = write_dlabel("moved", _cortex([1], [0]) + _voxels("THALAMUS_LEFT", [[3, 3, 3]]), [1, 1, 1], {1: "V1"})
+    with pytest.raises(ValueError, match="aot_roi must re-export"):
+        ROIAccess(root_dir=other).read_cifti_mask(["V1"], space, atlas="moved")
+
+
+def test_new_atlases_need_only_the_manifest(synthetic_roi):
+    path = synthetic_roi / "derivatives/roi/MANIFEST.yaml"
+    manifest = yaml.safe_load(path.read_text())
+    names = ["manual_retinotopy", "manual_categories", "manual_duration"]
+    for name in names:
+        manifest["atlases"][name] = {"rois": ["AAA"]}
+    manifest["path_templates"]["fsnative_surface_label"] = {
+        "template": "sub-{sub}/fsnative/{atlas}_{hemi}_{roi}.label.gii",
+        "parameters": ["sub", "atlas", "hemi", "roi"],
+    }
+    fsaverage = {"template": "sub-{sub}/fsaverage/manual_{hemi}_{roi}.label.gii",
+                 "parameters": ["sub", "hemi", "roi"]}
+    manifest["path_templates"]["fsaverage_surface_label"] = fsaverage
+    path.write_text(yaml.safe_dump(manifest))
+
+    r = ROIAccess(root_dir=synthetic_roi)
+    assert set(names) <= set(r.atlases())
+    for name in names:
+        assert r.atlas_rois(name) == ["AAA"]
+        assert f"atlas-{name}" in r.mask_path(1, "AAA", atlas=name).parts
+        assert r.surface_label_path(1, "AAA", "L", atlas=name).name == f"{name}_L_AAA.label.gii"
+    # today's fsaverage template names one atlas; one that takes {atlas} must work too
+    assert r.surface_label_path(1, "AAA", "L", space="fsaverage").name == "manual_L_AAA.label.gii"
+    fsaverage["template"] = fsaverage["template"].replace("manual", "{atlas}")
+    fsaverage["parameters"].append("atlas")
+    path.write_text(yaml.safe_dump(manifest))
+    r.refresh()
+    p = r.surface_label_path(1, "AAA", "L", atlas="manual_duration", space="fsaverage")
+    assert p.name == "manual_duration_L_AAA.label.gii"
+
+
+@pytest.mark.cluster
+@pytest.mark.parametrize("atlas", ["wang_2015", "glasser_2016", "rosenke_2021"])
+def test_real_170k_dlabels_are_right_or_refused(aot_config, atlas):
+    """Passes before and after aot_roi re-exports the files, never with wrong data."""
+    r = ROIAccess(config=aot_config)
+    meshes = set(nib.load(r.cifti_dlabel_path(atlas, "170k")).header.get_axis(1).nvertices.values())
+    if meshes == {59292}:
+        img = r.read_cifti_dlabel(atlas, "170k")
+        names = {n.replace("-", "_") for n, _ in img.header.get_axis(0).label[0].values()}
+        assert set(r.atlas_rois(atlas)) <= names
+    else:
+        with pytest.raises(ValueError, match="aot_roi must re-export"):
+            r.read_cifti_dlabel(atlas, "170k")

@@ -1,5 +1,6 @@
 """Tests for AOTGroup — the cross-subject cohort wrapper."""
 
+import numpy as np
 import pytest
 
 from AOTaccess.group import AOTGroup
@@ -58,6 +59,16 @@ def test_group_broadcast_get_video_betas(aot_config):
     for sub, beta in out.items():
         assert beta.ndim == 1
         assert beta.size > 0
+
+
+@pytest.mark.cluster
+def test_group_betas_line_up_in_fslr(aot_config):
+    """The same column is the same place in every subject."""
+    g = AOTGroup([1, 6], config=aot_config)
+    out = g.get_betas(1, space="fsLR", structure="THALAMUS_LEFT", zscore=True)
+    assert out[1].shape == out[6].shape == (720, int(g[1].grayordinates().select("THALAMUS_LEFT").sum()))
+    assert g[1].grayordinates() == g[6].grayordinates()
+    np.testing.assert_allclose(np.nanstd(out[6], axis=0), 1, atol=1e-4)
 
 
 @pytest.mark.cluster
