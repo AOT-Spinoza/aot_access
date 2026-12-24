@@ -4,7 +4,9 @@ import warnings
 
 import h5py
 import numpy as np
+import pandas as pd
 import pytest
+import yaml
 
 from AOTaccess.stimulus_info_access import StimuliInfoAccess
 from AOTaccess.errors import DataNotFoundError
@@ -103,8 +105,9 @@ def test_available_annotations(stim):
     kinds = stim.available_annotations(1, "fw")
     # behavior is the newly added one; all earlier kinds remain
     expected = {
-        "action_classification", "action_detection", "behavior", "captioning",
-        "depth_estimation", "instance_segmentation", "keypoints", "motion_energy",
+        "action_classification", "action_detection", "behavior", "behavior_sdt",
+        "captioning", "depth_estimation", "instance_segmentation", "keypoints",
+        "motion_energy",
         "object_detection", "qwen_description", "qwen_embedding",
         "sbert_embeddings", "semantic_segmentation",
     }
@@ -115,6 +118,187 @@ def test_available_annotations(stim):
 def test_missing_video_behavior_raises(stim):
     with pytest.raises(DataNotFoundError):
         stim.read_video_behavior(99999, "fw")
+
+
+# ---------------------------------------------------------------------------
+# behavior_sdt: per-source SDT decomposition (per-video YAML + condensed table)
+# ---------------------------------------------------------------------------
+
+BEHAVIOR_SDT_YAML_KEYS = {
+    "schema_version", "annotation_type", "generated_utc", "producer",
+    "video", "conventions", "render", "source", "corpus_context",
+}
+
+BEHAVIOR_SDT_TABLE_COLUMNS = {
+    "source_id", "n_views_fw", "n_views_bw", "k_fw", "k_bw",
+    "F_raw", "B_raw", "F_weighted", "B_weighted", "F_corr", "B_corr",
+    "zF", "zB", "dprime", "c", "log_prior_odds_ideal", "accuracy",
+    "forward_rate", "conf_fw", "conf_bw", "rt_fw_ms", "rt_bw_ms",
+    "stimulus_id_fw", "stimulus_id_bw", "inspection_set",
+    "n_views_fw_all_observers", "n_views_bw_all_observers",
+    "dprime_all_observers", "c_all_observers", "yaml_path",
+}
+
+
+@pytest.mark.cluster
+def test_video_behavior_sdt_yaml(stim):
+    fw = stim.read_video_behavior_sdt(1, "fw")
+    assert set(fw) == BEHAVIOR_SDT_YAML_KEYS
+    assert fw["annotation_type"] == "behavior_sdt"
+    assert fw["video"]["name"] == "0001_fw"
+    assert fw["video"]["direction"] == "forward"
+    for key in ("dprime", "c", "accuracy", "forward_rate", "inspection_set"):
+        assert key in fw["source"]
+    # The render block is this render's own slice of the source counts.
+    assert fw["render"]["n_views"] == fw["source"]["n_views_fw"]
+    # The source block is the pair decomposition: identical in both renders,
+    # as is the corpus context.
+    rv = stim.read_video_behavior_sdt(1, "rv")
+    assert rv["video"]["name"] == "0001_rv"
+    assert rv["video"]["direction"] == "backward"
+    assert rv["source"] == fw["source"]
+    assert rv["corpus_context"] == fw["corpus_context"]
+    assert rv["render"]["n_views"] == fw["source"]["n_views_bw"]
+
+
+@pytest.mark.cluster
+def test_missing_video_behavior_sdt_raises(stim):
+    with pytest.raises(DataNotFoundError) as ei:
+        stim.read_video_behavior_sdt(99999, "fw")
+    assert "99999" in str(ei.value)
+    assert "behavior_sdt.yaml" in str(ei.value)
+
+
+def _skip_unless_in_manifest(stim, name):
+    """The behavior_sdt manifest entries are staged by the producer until
+    the annotations manifest folder is writable; skip, don't fail."""
+    path = stim.annotations_manifest_dir() / name
+    if not path.exists():
+        pytest.skip(f"not merged into the annotations manifest yet: {path}")
+
+
+@pytest.mark.cluster
+def test_behavior_sdt_table_full(stim):
+    _skip_unless_in_manifest(stim, "behavior_sdt.tsv")
+    df = stim.read_behavior_sdt_table()
+    assert set(df.columns) == BEHAVIOR_SDT_TABLE_COLUMNS
+    # one row per SOURCE (~2179), not per render
+    assert df.source_id.is_unique
+    assert 2000 < len(df) < 3000
+    # "none" is the unflagged label, not a missing value
+    assert df.inspection_set.notna().all()
+    assert (df.inspection_set == "none").any()
+    # yaml_path is relative to the annotations root and resolves
+    assert (stim.video_annotation_dir / df.yaml_path.iloc[0]).exists()
+
+
+@pytest.mark.cluster
+def test_behavior_sdt_table_row_matches_yaml(stim):
+    _skip_unless_in_manifest(stim, "behavior_sdt.tsv")
+    rows = stim.read_behavior_sdt_table(video=1)
+    assert len(rows) == 1
+    row = rows.iloc[0]
+    assert row.yaml_path == "0001_fw.mp4/behavior_sdt/behavior_sdt.yaml"
+    source = stim.read_video_behavior_sdt(1, "fw")["source"]
+    for key in ("n_views_fw", "n_views_bw", "dprime", "c", "accuracy"):
+        assert row[key] == pytest.approx(source[key])
+
+
+@pytest.mark.cluster
+def test_behavior_sdt_meta(stim):
+    _skip_unless_in_manifest(stim, "behavior_sdt.yml")
+    meta = stim.read_behavior_sdt_meta()
+    assert meta["annotation_type"] == "behavior_sdt"
+    assert set(meta["file_structure"]["top_level_keys"]) == BEHAVIOR_SDT_YAML_KEYS
+    assert meta["generation"]["condensed_table"].startswith("manifest/behavior_sdt.tsv")
+
+
+@pytest.fixture
+def synthetic_behavior_sdt(tmp_path):
+    """A minimal annotations tree in Config's root_dir layout: a two-source
+    condensed table + description in ``manifest/`` and the 0001_fw YAML.
+    Values are those of the real source 0001 (screened observers)."""
+    ann = tmp_path / "derivatives" / "stimuli" / "annotations"
+    manifest = ann / "manifest"
+    manifest.mkdir(parents=True)
+    rows = []
+    for sid, dprime, c, label in ((1, 1.225, -0.104, "none"),
+                                  (2, 0.1098, -1.2968, "inverted")):
+        rows.append({
+            "source_id": f"{sid:04d}",  # zero-padded on disk, as in the real table
+            "n_views_fw": 18, "n_views_bw": 17, "k_fw": 14, "k_bw": 12,
+            "F_raw": 0.7778, "B_raw": 0.7059,
+            "F_weighted": 0.7521, "B_weighted": 0.6659,
+            "F_corr": 0.7632, "B_corr": 0.6944, "zF": 0.7165, "zB": 0.5085,
+            "dprime": dprime, "c": c, "log_prior_odds_ideal": -c * dprime,
+            "accuracy": 0.7418, "forward_rate": 0.5359,
+            "conf_fw": 4.2778, "conf_bw": 4.0,
+            "rt_fw_ms": 857.7778, "rt_bw_ms": 1194.2353,
+            "stimulus_id_fw": "fbce2ec89b7f1fde",
+            "stimulus_id_bw": "d72420cf2a78cdca",
+            "inspection_set": label,
+            "n_views_fw_all_observers": 20, "n_views_bw_all_observers": 19,
+            "dprime_all_observers": 1.2454, "c_all_observers": -0.1689,
+            "yaml_path": f"{sid:04d}_fw.mp4/behavior_sdt/behavior_sdt.yaml",
+        })
+    pd.DataFrame(rows).to_csv(manifest / "behavior_sdt.tsv", sep="\t", index=False)
+    (manifest / "behavior_sdt.yml").write_text(
+        yaml.safe_dump({"annotation_type": "behavior_sdt", "schema_version": 1})
+    )
+    video = ann / "0001_fw.mp4" / "behavior_sdt"
+    video.mkdir(parents=True)
+    record = {
+        "schema_version": 1,
+        "annotation_type": "behavior_sdt",
+        "video": {"name": "0001_fw", "source_id": "0001", "direction": "forward"},
+        "render": {"n_views": 18},
+        "source": {"n_views_fw": 18, "n_views_bw": 17, "dprime": 1.225, "c": -0.104},
+        "corpus_context": {"n_sources": 2},
+    }
+    (video / "behavior_sdt.yaml").write_text(yaml.safe_dump(record))
+    return tmp_path
+
+
+def test_behavior_sdt_table_synthetic(synthetic_behavior_sdt):
+    """Pure-unit: parsing, filtering and caching need no cluster."""
+    stim = StimuliInfoAccess(root_dir=synthetic_behavior_sdt)
+    df = stim.read_behavior_sdt_table()
+    assert set(df.columns) == BEHAVIOR_SDT_TABLE_COLUMNS
+    # zero-padded ids parse as ints, like online_behavior.tsv
+    assert list(df.source_id) == [1, 2]
+    # "none" is a label; it must not be read as NaN
+    assert list(df.inspection_set) == ["none", "inverted"]
+    one = stim.read_behavior_sdt_table(video=1)
+    assert len(one) == 1 and list(one.index) == [0]
+    assert one.iloc[0].dprime == pytest.approx(1.225)
+    assert one.iloc[0].yaml_path == "0001_fw.mp4/behavior_sdt/behavior_sdt.yaml"
+    assert stim.read_behavior_sdt_table(video=3).empty
+    # cached after the first load: removing the file changes nothing
+    (stim.annotations_manifest_dir() / "behavior_sdt.tsv").unlink()
+    assert len(stim.read_behavior_sdt_table()) == 2
+
+
+def test_video_behavior_sdt_synthetic(synthetic_behavior_sdt):
+    stim = StimuliInfoAccess(root_dir=synthetic_behavior_sdt)
+    record = stim.read_video_behavior_sdt(1, "fw")
+    assert record["video"]["name"] == "0001_fw"
+    assert record["source"]["dprime"] == pytest.approx(1.225)
+    with pytest.raises(DataNotFoundError) as ei:
+        stim.read_video_behavior_sdt(1, "rv")
+    assert "0001_rv.mp4" in str(ei.value)
+    assert stim.read_behavior_sdt_meta()["annotation_type"] == "behavior_sdt"
+
+
+def test_behavior_sdt_manifest_missing_raises(tmp_path):
+    """Until the producer's staged manifest entries are merged, both
+    manifest readers raise DataNotFoundError naming the missing file."""
+    stim = StimuliInfoAccess(root_dir=tmp_path)
+    with pytest.raises(DataNotFoundError) as ei:
+        stim.read_behavior_sdt_table()
+    assert "behavior_sdt.tsv" in str(ei.value)
+    with pytest.raises(DataNotFoundError) as ei:
+        stim.read_behavior_sdt_meta()
+    assert "behavior_sdt.yml" in str(ei.value)
 
 
 # ---------------------------------------------------------------------------

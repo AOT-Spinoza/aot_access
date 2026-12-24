@@ -73,6 +73,8 @@ pictures/NNNN_{fw,rv}.png                    # static frames
 annotations/NNNN_{fw,rv}.mp4/
   action_classification/X3D/...csv
   action_detection/slowfast_r50_detection/...{hdf5,mp4}
+  behavior/online_behavior.yaml                 # this render's online judgments: summary + responses[] (one per rater)
+  behavior_sdt/behavior_sdt.yaml                # SDT decomposition: render block, per-source d'/c block (identical fw/rv), corpus_context
   captioning/GIT/...csv
   depth_estimation/MiDaS/...{hdf5,mp4}
   instance_segmentation/MaskRCNN_ResNet50_FPN/...{hdf5,mp4}
@@ -84,6 +86,13 @@ annotations/NNNN_{fw,rv}.mp4/
   qwen_embedding/..._embedding.json
   sbert_embeddings/...npy
   semantic_segmentation/FCN_ResNet101/...{hdf5,mp4}
+
+annotations/manifest/                           # cross-video tables + pipeline descriptions
+  online_behavior.tsv                           # one row per (video, direction); yaml_path -> behavior/online_behavior.yaml
+  behavior_sdt.tsv                              # one row per source; yaml_path -> the fw render's behavior_sdt.yaml
+  behavior_sdt.yml                              # pipeline description: producer, method + conventions, file_structure
+  qwen_description.yml, qwen_embedding.yml      # pipeline descriptions
+  moten_filter_info_{16,32}.yml                 # pymoten filter-bank metadata
 ```
 
 ## `derivatives/anat-3T/` — anatomical reference
