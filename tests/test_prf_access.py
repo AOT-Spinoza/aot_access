@@ -140,6 +140,37 @@ def test_get_method_list_reports_volume_readers(synthetic_prf_access):
     assert eccentricity.shape == (2, 2, 2)
 
 
+def test_surround_ratio_readers_follow_the_norm_default(synthetic_prf_access):
+    """get_method_list() lists them for norm, so called bare they must read norm."""
+    access = synthetic_prf_access
+    values = {"norm": 1.0, "dog": 2.0}
+    for param in ("srf_amplitude", "srf_size"):
+        for model, value in values.items():
+            _save_nifti(access.param_path(3, param, model=model), np.full((2, 2, 2), value))
+        assert f"read_{param}" in access.get_method_list()
+        reader = getattr(access, f"read_{param}")
+        assert np.all(reader(3) == values["norm"])
+        assert np.all(reader(3, model="dog") == values["dog"])
+        with pytest.raises(ValueError, match="not produced by model 'gauss'"):
+            reader(3, model="gauss")
+
+
+def test_run_part_cv_holds_r2_only(synthetic_prf_access):
+    access = synthetic_prf_access
+    _save_nifti(access.param_path(3, "r2", runpart="cv"), np.full((2, 2, 2), -0.5))
+    assert np.all(access.read_param(3, "r2", runpart="cv") == -0.5)
+    calls = [
+        lambda: access.read_param(3, "ecc", runpart="cv"),
+        lambda: access.param_path(3, "ecc", runpart="cv"),
+        lambda: access.read_parameter_table(3, runpart="cv"),
+        lambda: access.read_prediction(3, runpart="cv"),
+        lambda: access.read_residual(3, runpart="cv"),
+    ]
+    for call in calls:
+        with pytest.raises(ValueError, match="'cv' holds only"):
+            call()
+
+
 def test_read_dog_param_and_mask(synthetic_prf_access):
     access = synthetic_prf_access
     full = access.read_param(
@@ -234,3 +265,33 @@ def test_read_param_mask_nans_low_r2(aot_config):
 def test_read_noiseceiling(aot_config):
     p = PrfAccess(config=aot_config)
     assert p.read_noiseceiling(6).ndim == 3
+
+
+@pytest.mark.cluster
+def test_surround_ratios_exist_for_norm_and_dog(aot_config):
+    """srf_* are the surround parameters divided by the centre ones, in every subject."""
+    p = PrfAccess(config=aot_config)
+    for sub in range(1, 9):
+        for model in ("norm", "dog"):
+            assert {"srf_amplitude", "srf_size"} <= set(p.params(model))
+            fitted = p.read_param(sub, "r2", model=model) > 0.2
+            for ratio, surround, centre in (
+                ("srf_amplitude", "surr_ampl", "prf_ampl"),
+                ("srf_size", "surr_size", "prf_size"),
+            ):
+                values = p.read_param(sub, ratio, model=model)[fitted]
+                expected = (
+                    p.read_param(sub, surround, model=model)[fitted]
+                    / p.read_param(sub, centre, model=model)[fitted]
+                )
+                assert np.isfinite(values).all()
+                np.testing.assert_allclose(values, expected, rtol=1e-3, atol=1e-5)
+
+
+@pytest.mark.cluster
+def test_real_run_part_cv(aot_config):
+    p = PrfAccess(config=aot_config)
+    for model in p.models():
+        assert p.read_param(1, "r2", model=model, runpart="cv").ndim == 3
+        with pytest.raises(ValueError, match="'cv' holds only"):
+            p.read_param(1, "ecc", model=model, runpart="cv")

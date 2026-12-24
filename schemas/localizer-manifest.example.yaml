@@ -3,19 +3,34 @@
 # `LocalizerAccess` consumes one of these per localizer, at
 # `derivatives/localizers/<name>/manifest.yaml`. Each localizer's pipeline owns
 # its manifest (localizers are diverse — manifests are kept separate). The live
-# pRF manifest is `derivatives/localizers/prf/manifest.yaml`; this file
-# documents the structure for the fLOC and duration-mapper localizers to come.
+# pRF manifest is `derivatives/localizers/prf/manifest.yaml`.
 #
 # All `path_templates` are relative to `derivatives/localizers/<localizer>/`.
+#
+# A localizer with single trials (floc, time) also declares the following, which
+# `read_trials`, `read_betas` and `reliability_null` rely on:
+#
+#   session: ses-fLocDur               # with `task`, names the files in localizers/cifti
+#   task: fLoc
+#   maps:
+#     adult: {template: betaseries, kind: betaseries}   # one 4-D file per condition;
+#                                      # the order of these maps is the order of the
+#                                      # condition means in localizers/cifti
+#   path_templates:
+#     trials: ...                      # [sub]; one row per trial, in session order
+#     betaseries: ...                  # [sub, map, space, resolution]
+#     mask: ...                        # [sub, space, resolution]; the analysed voxels
+#     reliability_sidecar: ...         # [sub, space, resolution]; duration mapper only
 
 manifest_schema_version: 1.0.0
-localizer: prf                         # matches the folder name under localizers/
+localizer: prf                         # must equal the folder name; else the folder is ignored
 kind: parametric                       # 'parametric' (model-fit maps) | 'contrast' (GLM stat maps)
 description: Population receptive field mapping (braincoder model fits).
 session: ses-pRF
 
 subjects:                              # subjects this localizer has been run for
   - sub-001
+  - sub-002
   - sub-003
   - sub-004
   - sub-005

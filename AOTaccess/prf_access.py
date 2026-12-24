@@ -86,7 +86,13 @@ class PrfAccess:
         ]
 
     @staticmethod
-    def _fit_params(model, space, resolution, runpart, rec):
+    def _fit_params(product, model, space, resolution, runpart, rec):
+        """Path parameters of a fit product; refuses what run part 'cv' lacks."""
+        if runpart == "cv" and product != "r2":
+            raise ValueError(
+                f"Run part 'cv' holds only the cross-validated 'r2', not "
+                f"'{product}'. Use runpart 'all', 'firsthalf' or 'secondhalf'."
+            )
         return {
             "model": model,
             "space": space,
@@ -97,24 +103,28 @@ class PrfAccess:
 
     def param_path(self, sub, param, model="gauss", resolution="2p0mm",
                    runpart="all", rec="nordicstc", space="T1w"):
-        """Path to a fitted pRF parameter map."""
+        """Path to a fitted pRF parameter map (see :meth:`read_param`)."""
         return self.localizer.map_path(
             _LOCALIZER,
             sub,
             param,
-            **self._fit_params(model, space, resolution, runpart, rec),
+            **self._fit_params(param, model, space, resolution, runpart, rec),
         )
 
     def read_param(self, sub, param, model="gauss", resolution="2p0mm",
                    runpart="all", rec="nordicstc", mask=False,
                    mask_r2_threshold=0.1, space="T1w"):
-        """Read a fitted pRF parameter map as an ndarray.
+        """Read a fitted pRF parameter map as an ndarray, with values as stored.
+
+        ``runpart`` is ``"all"``, ``"firsthalf"`` or ``"secondhalf"``. Run part
+        ``"cv"`` exists for ``r2`` only (cross-validated, so it can be
+        negative); asking it for another map raises ValueError.
 
         With ``mask=True``, voxels whose R2 is below ``mask_r2_threshold`` are
         set to NaN (the R2 map itself is never masked).
         """
         fit_params = self._fit_params(
-            model, space, resolution, runpart, rec
+            param, model, space, resolution, runpart, rec
         )
         data = self.localizer.read_map(_LOCALIZER, sub, param, **fit_params)
         if mask and param != "r2":
@@ -172,10 +182,10 @@ class PrfAccess:
     def read_neuro_baseline(self, sub, model="norm", *args, **kwargs):
         return self.read_param(sub, "neur_bsl", model, *args, **kwargs)
 
-    def read_srf_amplitude(self, sub, model="dog", *args, **kwargs):
+    def read_srf_amplitude(self, sub, model="norm", *args, **kwargs):
         return self.read_param(sub, "srf_amplitude", model, *args, **kwargs)
 
-    def read_srf_size(self, sub, model="dog", *args, **kwargs):
+    def read_srf_size(self, sub, model="norm", *args, **kwargs):
         return self.read_param(sub, "srf_size", model, *args, **kwargs)
 
     # Compatibility aliases for notebooks written before the braincoder HRF
@@ -193,7 +203,9 @@ class PrfAccess:
             _LOCALIZER,
             "parameter_table",
             sub=sub,
-            **self._fit_params(model, space, resolution, runpart, rec),
+            **self._fit_params(
+                "parameter table", model, space, resolution, runpart, rec
+            ),
         )
 
     def read_parameter_table(self, sub, model="gauss", resolution="2p0mm",
@@ -218,7 +230,7 @@ class PrfAccess:
             _LOCALIZER,
             sub,
             "predictions",
-            **self._fit_params(model, space, resolution, runpart, rec),
+            **self._fit_params("predictions", model, space, resolution, runpart, rec),
         )
 
     def read_prediction(self, sub, model="gauss", resolution="2p0mm",
@@ -228,7 +240,7 @@ class PrfAccess:
             _LOCALIZER,
             sub,
             "predictions",
-            **self._fit_params(model, space, resolution, runpart, rec),
+            **self._fit_params("predictions", model, space, resolution, runpart, rec),
         )
 
     def residual_path(self, sub, model="gauss", resolution="2p0mm",
@@ -238,7 +250,7 @@ class PrfAccess:
             _LOCALIZER,
             sub,
             "residuals",
-            **self._fit_params(model, space, resolution, runpart, rec),
+            **self._fit_params("residuals", model, space, resolution, runpart, rec),
         )
 
     def read_residual(self, sub, model="gauss", resolution="2p0mm",
@@ -248,7 +260,7 @@ class PrfAccess:
             _LOCALIZER,
             sub,
             "residuals",
-            **self._fit_params(model, space, resolution, runpart, rec),
+            **self._fit_params("residuals", model, space, resolution, runpart, rec),
         )
 
     def noiseceiling_path(self, sub, resolution="2p0mm", rec="nordicstc",
@@ -286,7 +298,7 @@ class PrfAccess:
                 sub,
                 "r2",
                 **self._fit_params(
-                    mask_model, space, resolution, mask_runpart, rec
+                    "r2", mask_model, space, resolution, mask_runpart, rec
                 ),
             )
             data[r2 < mask_r2_threshold] = np.nan

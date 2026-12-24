@@ -1,5 +1,7 @@
 """Tests for LocalizerAccess — manifest discovery, resolution and reads."""
 
+import shutil
+
 import pytest
 
 from AOTaccess.localizer_access import LocalizerAccess
@@ -45,6 +47,20 @@ def test_missing_file_raises_data_not_found(synthetic_localizers):
         la.read_map("demo", 2, "alpha")  # sub-002 has no file
 
 
+def test_copy_of_a_store_is_not_a_localizer(synthetic_localizers):
+    """A folder counts only if its manifest names the folder itself."""
+    store = synthetic_localizers / "derivatives" / "localizers"
+    shutil.copytree(store / "demo", store / "demo_bu")
+    la = LocalizerAccess(root_dir=synthetic_localizers)
+    assert la.localizers() == ["demo"]
+    for call in (la.manifest, la.subjects, la.maps):
+        with pytest.raises(DataNotFoundError, match="'demo_bu' is not a localizer.*'demo'"):
+            call("demo_bu")
+    with pytest.raises(DataNotFoundError, match="not a localizer"):
+        la.read_map("demo_bu", 1, "alpha")
+    assert la.read_map("demo", 1, "alpha").shape == (3, 3, 3)
+
+
 def test_localizers_empty_when_store_absent(tmp_path):
     la = LocalizerAccess(root_dir=tmp_path)
     assert la.localizers() == []
@@ -64,6 +80,24 @@ def test_real_prf_localizer(aot_config):
             break
     else:
         pytest.skip("no populated fits/ in the pRF store yet (mid-migration)")
+
+
+@pytest.mark.cluster
+def test_real_store_lists_the_three_localizers_only(aot_config):
+    la = LocalizerAccess(config=aot_config)
+    assert la.localizers() == ["floc", "prf", "time"]
+    for localizer in la.localizers():
+        assert la.subjects(localizer) == [f"sub-{s:03d}" for s in range(1, 9)]
+    with pytest.raises(DataNotFoundError):
+        la.manifest("prf_bu")
+
+
+@pytest.mark.cluster
+def test_real_prf_run_part_cv_holds_r2_only(aot_config):
+    la = LocalizerAccess(config=aot_config)
+    assert la.read_map("prf", 3, "r2", runpart="cv").ndim == 3
+    with pytest.raises(DataNotFoundError, match="run-cv_model-gauss.*_ecc.nii.gz"):
+        la.read_map("prf", 3, "ecc", runpart="cv")
 
 
 @pytest.mark.cluster
