@@ -98,7 +98,7 @@ def derivative(tmp_path):
 
 def test_reads_trial_gaze_relative_to_the_movie_onset(derivative):
     eye = EyetrackingAccess(root_dir=derivative)
-    gaze = eye.read_trial_gaze(3, 4, 3, 2, phase="movie")
+    gaze = eye.read_trial_gaze(3, 4, 3, 0, phase="movie")
     assert list(gaze.columns) == ["t", "x", "y", "pupil_interp", "valid", "blink", "saccade", "frame"]
     assert gaze.t.min() == pytest.approx(0.0, abs=1e-6)
     assert gaze.t.max() == pytest.approx(2.5, abs=1e-3)
@@ -106,18 +106,30 @@ def test_reads_trial_gaze_relative_to_the_movie_onset(derivative):
     assert gaze.frame.max() == 59
 
 
+def test_trial_is_the_zero_based_movie_index_and_trial_nr_is_available_by_keyword(derivative):
+    """The default `trial` matches AOTSubject.trial_table, not the raw events trial_nr."""
+    eye = EyetrackingAccess(root_dir=derivative)
+    by_trial = eye.read_trial_gaze(3, 4, 3, 0, columns=("t", "x", "y"))
+    by_number = eye.read_trial_gaze(3, 4, 3, 2, columns=("t", "x", "y"), by="trial_nr")
+    pd.testing.assert_frame_equal(by_trial, by_number)
+    with pytest.raises(DataNotFoundError):
+        eye.read_trial_gaze(3, 4, 3, 2)          # trial index 2 does not exist
+    with pytest.raises(ValueError):
+        eye.read_trial_gaze(3, 4, 3, 0, by="nonsense")
+
+
 def test_units_change_the_returned_columns(derivative):
     eye = EyetrackingAccess(root_dir=derivative)
-    px = eye.read_trial_gaze(3, 4, 3, 2, units="px", columns=("t", "x", "y"))
-    deg = eye.read_trial_gaze(3, 4, 3, 2, units="deg", columns=("t", "x", "y"))
+    px = eye.read_trial_gaze(3, 4, 3, 0, units="px", columns=("t", "x", "y"))
+    deg = eye.read_trial_gaze(3, 4, 3, 0, units="deg", columns=("t", "x", "y"))
     assert abs(px.x.mean() - 960.0) < 10 and abs(deg.x.mean()) < 1
     with pytest.raises(ValueError):
-        eye.read_trial_gaze(3, 4, 3, 2, units="furlongs")
+        eye.read_trial_gaze(3, 4, 3, 0, units="furlongs")
 
 
 def test_padding_extends_the_window(derivative):
     eye = EyetrackingAccess(root_dir=derivative)
-    padded = eye.read_trial_gaze(3, 4, 3, 2, pad=(0.1, 0.1), columns=("t",))
+    padded = eye.read_trial_gaze(3, 4, 3, 0, pad=(0.1, 0.1), columns=("t",))
     assert padded.t.min() == pytest.approx(-0.1, abs=1e-3)
     assert padded.t.max() == pytest.approx(2.6, abs=1e-3)
 
@@ -156,8 +168,8 @@ def test_subject_and_facade_expose_the_same_trial_gaze(derivative):
     from AOTaccess.aot_access import AOTAccess
 
     facade = AOTAccess(root_path=derivative)
-    via_facade = facade.read_eye_tracking_trial(3, 4, 3, 2, columns=("t", "x"))
-    via_subject = facade.subject(3).get_trial_gaze(4, 3, 2, columns=("t", "x"))
+    via_facade = facade.read_eye_tracking_trial(3, 4, 3, 0, columns=("t", "x"))
+    via_subject = facade.subject(3).get_trial_gaze(4, 3, 0, columns=("t", "x"))
     pd.testing.assert_frame_equal(via_facade, via_subject)
 
 
@@ -171,6 +183,6 @@ def test_cluster_derivative_matches_the_trial_index(aot_config):
     ses = sessions[0]
     run = eye.runs(3, ses)[0]
     row = eye.trials(3, ses, run).iloc[0]
-    gaze = eye.read_trial_gaze(3, ses, run, int(row.trial_nr), columns=("t", "x", "y", "valid"))
+    gaze = eye.read_trial_gaze(3, ses, run, int(row.trial), columns=("t", "x", "y", "valid"))
     assert len(gaze) > 100
     assert gaze.t.min() <= 0.01

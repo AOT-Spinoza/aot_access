@@ -162,11 +162,16 @@ class EyetrackingAccess:
     # trial- and video-level convenience
     # ------------------------------------------------------------------
     def read_trial_gaze(self, sub, ses, run, trial, phase="movie", *, pad=(0.0, 0.0),
-                        units="deg", columns=None, apply_filters=False, task="AOT"):
+                        units="deg", columns=None, apply_filters=False, task="AOT",
+                        by="trial"):
         """Gaze samples of one trial, relative to the requested phase onset.
 
         Parameters:
-            trial (int): ``trial_nr`` as in ``events.tsv`` (also in the trial index).
+            trial (int): the 0-based movie-event index, i.e. the ``trial`` column of
+                :meth:`AOTSubject.trial_table` and of ``trials.tsv``.
+                Pass ``by="trial_nr"`` to address the raw ``trial_nr`` of
+                ``events.tsv`` instead (it starts at 2: the first two trials are
+                the instruction and dummy-waiter trials).
             phase (str): ``"movie"`` (default), ``"fix_pre"`` or ``"fix_post"``.
             pad (tuple): extra seconds to include before and after the phase.
             units (str): ``"deg"`` (default), ``"px"`` or ``"video"``.
@@ -179,13 +184,16 @@ class EyetrackingAccess:
             raise ValueError(f"phase must be one of {sorted(PHASES)}")
         if units not in UNITS:
             raise ValueError(f"units must be one of {sorted(UNITS)}")
+        if by not in ("trial", "trial_nr"):
+            raise ValueError("by must be 'trial' (0-based movie-event index) or 'trial_nr'")
         trials = self.trials(sub, ses, run)
-        match = trials[trials["trial_nr"] == int(trial)]
+        match = trials[trials[by] == int(trial)]
         if match.empty:
             raise DataNotFoundError(
-                f"No trial {trial} in sub={sub} ses={ses} run={run}; "
-                f"trials present: {int(trials.trial_nr.min())}-{int(trials.trial_nr.max())}")
+                f"No trial {trial} (by {by}) in sub={sub} ses={ses} run={run}; "
+                f"{by} present: {int(trials[by].min())}-{int(trials[by].max())}")
         row = match.iloc[0]
+        trial_nr = int(row["trial_nr"])
         onset = float(row.get(f"onset_{phase}_el", float("nan")))
         x_name, y_name = UNITS[units]
         samples = self.read_samples(sub, ses, run, ("t_el", "trial_nr", "phase", "pupil_interp",
@@ -194,12 +202,13 @@ class EyetrackingAccess:
         # Take every sample of the trial, then window around the requested phase
         # onset: without padding this selects the phase itself, with padding it
         # also reaches into the neighbouring fixation period.
-        inside = samples["trial_nr"] == int(trial)
+        inside = samples["trial_nr"] == trial_nr
         if not inside.any():
             raise DataNotFoundError(
                 f"No eye-tracking samples for trial {trial} in sub={sub} ses={ses} run={run}")
         if not np.isfinite(onset):
-            # Blank trials have no movie phase; anchor on the trial start instead.
+            # No onset for this phase (e.g. a missing phase message): anchor on the
+            # trial start and return the whole trial rather than nothing.
             onset = float(row["onset_fix_pre_el"])
             window = np.ones(int(inside.sum()), dtype=bool)
         else:
@@ -231,7 +240,7 @@ class EyetrackingAccess:
                 f"sub={sub} has no eye-tracking trial for video {video} / {direction}")
         out = []
         for row in rows.sort_values("rep").itertuples(index=False):
-            out.append(self.read_trial_gaze(sub, int(row.ses), int(row.run), int(row.trial_nr),
+            out.append(self.read_trial_gaze(sub, int(row.ses), int(row.run), int(row.trial),
                                             **kwargs))
         return out
 

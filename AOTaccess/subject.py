@@ -438,13 +438,17 @@ class AOTSubject:
     def get_trial_gaze(self, ses, run, trial, phase="movie", **kwargs):
         """Gaze samples of one trial for this subject.
 
-        ``trial`` is the ``trial_nr`` of ``events.tsv`` (also the ``trial_nr``
-        column of :meth:`trial_table`). Returns a DataFrame with ``t`` in seconds
-        from the phase onset plus the requested gaze columns; see
+        ``trial`` is the 0-based movie-event index — the ``trial`` column of
+        :meth:`trial_table`, so a row of ``trial_table()`` can be passed straight
+        in. Pass ``by="trial_nr"`` for the raw ``events.tsv`` trial number
+        (which starts at 2). Returns a DataFrame with ``t`` in seconds from the
+        phase onset plus the requested gaze columns; see
         :class:`AOTaccess.eyetracking_access.EyetrackingAccess.read_trial_gaze`.
 
-        Blank trials have no movie phase; asking for ``phase="movie"`` then
-        returns the fixation samples of that trial instead.
+        Blank trials still have a phase-1 interval (the blank screen), so
+        ``phase="movie"`` returns that interval for them too. If a trial has no
+        onset for the requested phase, the whole trial is returned anchored at
+        its start.
         """
         return self.eyetracking.read_trial_gaze(self.sub, ses, run, trial, phase=phase, **kwargs)
 

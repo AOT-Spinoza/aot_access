@@ -1,6 +1,33 @@
 # aot_access
 API for accessing the AOT data
 
+## Read eye-tracking data per trial
+
+`EyetrackingAccess` reads `derivatives/eyetracking`: 1000 Hz EyeLink samples for
+the 959 released AOT runs, with the trial structure resolved (phases, onsets on
+three clocks) and visual angle measured from the fixation mark.
+
+```python
+from AOTaccess.aot_access import AOTAccess
+
+subject = AOTAccess().subject(3)
+
+gaze = subject.get_trial_gaze(ses=4, run=3, trial=0)          # deg, t in s from movie onset
+same = subject.get_trial_gaze(4, 3, 2, by="trial_nr")         # raw events.tsv trial number
+viewings = subject.get_video_gaze(video=649, direction="fw")  # both repetitions
+by_frame = subject.get_video_gaze_array(649, "fw")            # (n_rep, 60, 2)
+
+eye = subject.eyetracking
+eye.read_qc()                               # per-run valid fraction, inclusion, clock QC
+eye.read_run_events(4, 3, kind="blink")     # EyeLink events
+```
+
+`trial` is the 0-based movie-event index — the `trial` column of
+`AOTSubject.trial_table()`. Gaze units are `deg` (default, fixation origin, y up;
+the clip spans ±5.698 × ±4.007°), `px`, or `video` (0–1 inside the clip). A run is
+included in analyses when at least half its samples survive the published gaze
+filters; see `qc_runs.tsv` and the store README for details.
+
 ## Read native-surface single-trial beta weights
 
 `SurfaceBetaAccess` reads the shared 1.25 mm GLMsingle TYPE-D surface-beta

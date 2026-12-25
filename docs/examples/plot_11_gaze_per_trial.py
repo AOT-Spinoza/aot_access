@@ -20,9 +20,10 @@ from AOTaccess.aot_access import AOTAccess
 ###############################################################################
 # One subject, one trial
 # ---------------------------------------------------------------------------
-# ``trial`` is the ``trial_nr`` of the raw ``events.tsv`` (also the ``trial_nr``
-# column of ``AOTSubject.trial_table``). ``phase="movie"`` returns the 2.5 s of
-# clip presentation; ``phase="fix_pre"`` returns the fixation period before it.
+# ``trial`` is the 0-based movie-event index, the ``trial`` column of
+# ``AOTSubject.trial_table``; pass ``by="trial_nr"`` for the raw ``events.tsv``
+# number. ``phase="movie"`` returns the 2.5 s of clip presentation;
+# ``phase="fix_pre"`` returns the fixation period before it.
 
 access = AOTAccess()
 subject = access.subject(3)

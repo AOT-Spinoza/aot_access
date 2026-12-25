@@ -8,6 +8,20 @@ Maintained per release. Currently pre-release; see the git log on the
 
 ## Unreleased
 
+- **Eye-tracking access.** {class}`~AOTaccess.eyetracking_access.EyetrackingAccess`
+  reads `derivatives/eyetracking` (v1.1): 1000 Hz EyeLink samples for 959 AOT
+  runs, a per-run trial table whose `trial` is the 0-based movie-event index of
+  {meth}`~AOTaccess.subject.AOTSubject.trial_table`, the three time bases
+  (`t_el`, `t_exp`, `t_scan`), visual angle about the fixation mark
+  (0.010599 deg/px, clip ±5.698 × ±4.007°), video-relative `u_video`/`v_video`,
+  pupil traces and valid/blink/saccade masks. Entry points:
+  {meth}`~AOTaccess.subject.AOTSubject.get_trial_gaze` (also `by="trial_nr"` for
+  the raw `events.tsv` trial number), `get_video_gaze`, `get_video_gaze_array`,
+  and the facade methods
+  {meth}`~AOTaccess.aot_access.AOTAccess.read_eye_tracking_trial` /
+  `read_eye_tracking_video`. Per-run QC (`qc_runs.tsv`: filtered valid fraction,
+  inclusion, clock alignment) is exposed via `EyetrackingAccess.read_qc()`.
+  Example: `docs/examples/plot_11_gaze_per_trial.py`.
 - sub-006 is now a first-class ROI subject. The `aot_rois` toolchain
   added it to the library on 2026-08-21 (556 ROIs, matching sub-005;
   `missing_rois` empty) and bumped the manifest to schema 1.1.0. Its
