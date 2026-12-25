@@ -11,12 +11,14 @@ resolution indexes a betas/BOLD array directly (see ``extract_betas_in_roi``
 on ``AOTAccess``).
 """
 
+import warnings
+
 import yaml
 import numpy as np
 import nibabel as nib
 
 from AOTaccess.config import Config
-from AOTaccess.errors import DataNotFoundError
+from AOTaccess.errors import DataNotFoundError, EmptyROIError
 from AOTaccess.grayordinates import Grayordinates, normalize_hemi
 from AOTaccess.naming import fmt_sub
 
@@ -151,29 +153,77 @@ class ROIAccess:
     def rois(self, subject=None):
         """List ROI names.
 
-        With ``subject`` given, returns the ROIs available for that subject;
-        otherwise returns every ROI defined in the library.
+        With ``subject`` given, returns the ROIs available for that subject,
+        without its :meth:`missing_rois`; otherwise returns every ROI defined
+        in the library.
         """
         if subject is not None:
-            return list(self._sub_entry(subject)["rois"])
+            missing = self.missing_rois(subject)
+            return [r for r in self._sub_entry(subject)["rois"] if r not in missing]
         return list(self.manifest["rois"])
 
     def roi_info(self, roi: str):
         """Return manifest metadata for an ROI (full_name, source)."""
         return self.manifest["rois"][roi]
 
-    def atlas_rois(self, atlas: str):
+    def atlas_rois(self, atlas: str, subject=None):
         """ROI names belonging to one atlas.
 
         :meth:`rois` pools every ROI in the library (or every ROI built for
         a subject) across all atlases, so a name from it is not necessarily
-        readable with a given ``atlas=``. This is the per-atlas list.
+        readable with a given ``atlas=``. This is the per-atlas list, with
+        ``subject`` only those that the subject has.
         """
-        return list(self.atlas_info(atlas).get("rois", []))
+        names = list(self.atlas_info(atlas).get("rois", []))
+        if subject is None:
+            return names
+        available = set(self.rois(subject)) - set(self.missing_rois(subject, atlas))
+        return [r for r in names if r in available]
 
-    def missing_rois(self, subject):
-        """ROIs the manifest reports as not produced for a subject."""
-        return self._sub_entry(subject).get("missing_rois", {})
+    def missing_rois(self, subject, atlas=None):
+        """ROIs of which a subject has no voxel and no vertex, as ``{name: reason}``.
+
+        Two atlases can use the same name. Without ``atlas`` an ROI is listed
+        only if it is missing in all of them. An ROI that is empty in some
+        files, for example at 2 mm, is not listed; reading such a file raises
+        EmptyROIError with the reason.
+        """
+        entry = self._sub_entry(subject)
+        reasons = entry.get("missing_rois") or {}
+        if "empty_outputs" not in entry:      # manifest 1.x: these ROIs have no files
+            names = self.rois() if atlas is None else self.atlas_rois(atlas)
+            return {roi: reason for roi, reason in reasons.items() if roi in names}
+        lacking = {
+            (out["atlas"], out["roi"], out["template"], out["hemi"], out.get("res"))
+            for out in entry["empty_outputs"] + entry["absent_outputs"]
+        }
+        gone, there = {}, set()
+        for name in self.atlases() if atlas is None else [atlas]:
+            for roi in self.atlas_rois(name):
+                if name in entry.get("absent_atlases", []) or all(
+                        (name, roi, *file) in lacking for file in self._source_files(name, roi)):
+                    gone[roi] = reasons.get(roi, "")
+                else:
+                    there.add(roi)
+        return {roi: reason for roi, reason in gone.items() if roi not in there}
+
+    def _source_files(self, atlas, roi):
+        """(template, hemi, res) of the files that all others of an ROI are made from."""
+        if self._offers("fsnative_surface_label", atlas):
+            by_hemi = self.atlas_info(atlas)["rois_by_hemi"]
+            return [("fsnative_surface_label", h, None) for h in "LR" if roi in by_hemi[h]]
+        return [("fsnative_volume_mask_bilateral", "bilateral", res)
+                for res in self.manifest["resolutions"]["fsnative"]]
+
+    def _why(self, rois, sub):
+        """What the manifest says about missing or empty files of these ROIs, for messages."""
+        reasons = {} if sub is None else self._sub_entry(sub).get("missing_rois") or {}
+        return "".join(f"\n{roi}: {reasons[roi]}" for roi in rois if roi in reasons)
+
+    def _empty_error(self, rois, atlas, where, sub=None):
+        """EmptyROIError for ROIs without a voxel or vertex in ``where``."""
+        return EmptyROIError(f"No voxels or vertices of {', '.join(rois)} (atlas {atlas}) "
+                             f"in {where}{self._why(rois, sub)}")
 
     def template_keys(self):
         """List the path-template names defined in the manifest."""
@@ -457,8 +507,8 @@ class ROIAccess:
         supply the template's ``{...}`` placeholders and are validated against
         the template's declared parameter list. ``sub`` may be an int or a
         'sub-XXX' string and is normalised to the bare token; ``hemi`` may be
-        'L'/'R' or 'lh'/'rh'. An atlas that the manifest does not list raises
-        ValueError.
+        'L'/'R' or 'lh'/'rh'. An atlas that the manifest does not list, or that
+        has no files of this kind, raises ValueError.
         """
         templates = self.manifest["path_templates"]
         if template_key not in templates:
@@ -482,7 +532,17 @@ class ROIAccess:
             )
         if "atlas" in params:
             self.atlas_info(params["atlas"])  # raises when unknown
+            if not self._offers(template_key, params["atlas"]):
+                raise ValueError(
+                    f"Atlas {params['atlas']!r} has no '{template_key}' files; "
+                    f"atlases that do: {spec['atlases'] or 'none'}."
+                )
         return self.roi_dir / spec["template"].format(**params)
+
+    def _offers(self, template_key, atlas):
+        """Whether an atlas has files of this kind. Manifest 1.x does not say: assume so."""
+        spec = self.manifest["path_templates"].get(template_key)
+        return spec is not None and atlas in spec.get("atlases", [atlas])
 
     # ------------------------------------------------------------------
     # volumetric masks (single ROI)
@@ -512,16 +572,20 @@ class ROIAccess:
         """Load a single-ROI mask as a boolean ndarray.
 
         With ``space='T1w'`` at a matching resolution the result indexes
-        GLMsingle betas / preprocessed BOLD directly (same voxel grid).
+        GLMsingle betas / preprocessed BOLD directly (same voxel grid). An ROI
+        without voxels in this file raises EmptyROIError.
         """
         path = self.mask_path(sub, roi, atlas, space, res, cons, hemi)
         if not path.exists():
             raise DataNotFoundError(
                 f"ROI mask not found: {path}\n"
                 f"(sub={sub}, roi={roi}, atlas={atlas}, space={space}, "
-                f"res={res}, cons={cons}, hemi={hemi})"
+                f"res={res}, cons={cons}, hemi={hemi}){self._why([roi], sub)}"
             )
-        return np.asarray(nib.load(path).get_fdata()) > 0
+        mask = np.asarray(nib.load(path).get_fdata()) > 0
+        if not mask.any():
+            raise self._empty_error([roi], atlas, path, sub)
+        return mask
 
     # ------------------------------------------------------------------
     # volumetric parcellations (all ROIs of an atlas)
@@ -556,12 +620,13 @@ class ROIAccess:
                            space="fsnative"):
         """Path to a per-ROI surface label (.label.gii).
 
-        ``space`` is 'fsnative' or 'fsaverage'. The fsaverage template of the
-        current manifest names one fixed atlas (``manual``, not built yet), so
-        ``atlas`` has no effect there until the template takes it.
+        ``space`` is 'fsnative' or 'fsaverage'. Labels of one subject on
+        fsaverage are meant for hand-drawn atlases, which the library does not
+        hold yet; for the published ones see :meth:`group_fsaverage_probseg_path`.
         """
         key = "fsaverage_surface_label" if space == "fsaverage" else "fsnative_surface_label"
         params = dict(sub=sub, roi=roi, hemi=hemi, atlas=atlas)
+        # the template of manifest 1.x names one fixed atlas
         template = self.manifest["path_templates"].get(key, {})
         if "atlas" not in template.get("parameters", ["atlas"]):
             del params["atlas"]
@@ -569,11 +634,17 @@ class ROIAccess:
 
     def read_surface_label(self, sub, roi, hemi, atlas="wang_2015",
                            space="fsnative"):
-        """Load a per-ROI surface label as a per-vertex ndarray."""
+        """Load a per-ROI surface label as a per-vertex ndarray.
+
+        An ROI without vertices in this hemisphere raises EmptyROIError.
+        """
         path = self.surface_label_path(sub, roi, hemi, atlas, space)
         if not path.exists():
             raise DataNotFoundError(f"ROI surface label not found: {path}")
-        return nib.load(path).agg_data()
+        label = nib.load(path).agg_data()
+        if not np.any(label):
+            raise self._empty_error([roi], atlas, path, sub)
+        return label
 
     # ------------------------------------------------------------------
     # group probabilistic maps
@@ -609,11 +680,18 @@ class ROIAccess:
 
     def read_group_majority(self, roi, hemi, atlas="wang_2015",
                             res=None, cons="balanced"):
-        """Load a group majority-voted mask (MNI) as a boolean ndarray."""
+        """Load a group majority-voted mask (MNI) as a boolean ndarray.
+
+        Raises EmptyROIError when no voxel belongs to the ROI in half of the
+        subjects, as happens for some small ROIs.
+        """
         path = self.group_majority_path(roi, hemi, atlas, res, cons)
         if not path.exists():
             raise DataNotFoundError(f"Group majority mask not found: {path}")
-        return np.asarray(nib.load(path).get_fdata()) > 0
+        mask = np.asarray(nib.load(path).get_fdata()) > 0
+        if not mask.any():
+            raise self._empty_error([roi], atlas, path)
+        return mask
 
     # ------------------------------------------------------------------
     # group fsaverage surface products
@@ -639,30 +717,34 @@ class ROIAccess:
     # ------------------------------------------------------------------
     # CIFTI grayordinate dlabel files (fsLR)
     # ------------------------------------------------------------------
-    def cifti_dlabel_path(self, atlas="wang_2015", den="32k"):
-        """Path to a CIFTI dlabel for one atlas at one fsLR density.
+    def cifti_dlabel_path(self, atlas="wang_2015", den=None, sub=None):
+        """Path to a CIFTI dlabel for one atlas.
 
-        ``den`` is ``"32k"`` or ``"170k"``.
+        Without ``sub``: the labels for all subjects, at ``den="32k"`` (the
+        default) or ``"170k"``. With ``sub``: the subject's own, at 170k.
         """
-        key = f"cifti_{den}_dlabel"
+        den = den or ("32k" if sub is None else "170k")
+        key = f"cifti_{den}_dlabel" + ("" if sub is None else "_per_subject")
         if key not in self.template_keys():
             raise ValueError(
-                f"Unknown CIFTI density {den!r}; "
-                f"available: {[k.replace('cifti_', '').replace('_dlabel', '') for k in self.template_keys() if k.startswith('cifti_')]}"
+                f"The library has no '{key}' files; "
+                f"available: {[k for k in self.template_keys() if k.startswith('cifti_')]}"
             )
-        return self.resolve(key, atlas=atlas)
+        return self.resolve(key, atlas=atlas, **({} if sub is None else {"sub": sub}))
 
-    def read_cifti_dlabel(self, atlas="wang_2015", den="32k"):
+    def read_cifti_dlabel(self, atlas="wang_2015", den=None, sub=None):
         """Load a CIFTI dlabel as a ``nibabel.cifti2.Cifti2Image``.
 
-        Raises ValueError when the file is not on the mesh its density label
-        promises: files named 170k have been exported on the 32k surfaces, and
-        their locations do not correspond to those of the 170k betas.
+        The arguments are those of :meth:`cifti_dlabel_path`. Raises ValueError
+        when the file is not on the mesh its density label promises: older ROI
+        libraries hold 32k surfaces in files named 170k, and their locations do
+        not correspond to those of the 170k betas.
         """
-        path = self.cifti_dlabel_path(atlas, den)
+        path = self.cifti_dlabel_path(atlas, den, sub)
         if not path.exists():
             raise DataNotFoundError(f"CIFTI dlabel not found: {path}")
         img = nib.load(path)
+        den = den or ("32k" if sub is None else "170k")
         meshes = set(img.header.get_axis(1).nvertices.values())
         if den in _FSLR_VERTICES and meshes != {_FSLR_VERTICES[den]}:
             raise ValueError(self._dlabel_mismatch(path, img, den))
@@ -670,30 +752,43 @@ class ROIAccess:
 
     @staticmethod
     def _dlabel_mismatch(path, img, den="170k"):
-        """Message for a label file whose locations are not those of the betas."""
+        """Message for a label file whose locations are not those of its density."""
         meshes = sorted(set(img.header.get_axis(1).nvertices.values()))
         found = ", ".join(f"{n:,}" for n in meshes) or "no"
         return (
-            f"{path} does not hold {den} data: it has {img.shape[1]:,} locations "
+            f"The locations in {path} are not those of {den} data: it has {img.shape[1]:,} "
             f"({found} surface vertices per hemisphere), while the 170k betas have "
             f"{_N_GRAYORDINATES_170K:,} ({_FSLR_VERTICES['170k']:,} vertices per hemisphere "
             f"before the medial wall is left out). "
-            f"aot_roi must re-export this file on the {den} mesh."
+            f"The file may come from an older version of the ROI library."
         )
 
-    def read_cifti_mask(self, rois, grayordinates, atlas="wang_2015"):
+    def read_cifti_mask(self, rois, grayordinates, atlas="wang_2015", sub=None):
         """Which 170k grayordinates lie in any of ``rois``, as a boolean array.
 
-        Each location is looked up in the atlas's 170k dlabel by its surface
-        vertex or voxel, so the label file may keep the medial wall or leave
-        subcortex out; what it does not cover counts as unlabelled.
+        With ``sub`` the labels are the subject's own, as they are in T1w and
+        fsnative; without it, or in a library that has none for this atlas,
+        they are the group's. Each location is looked up by its surface vertex
+        or voxel, so the label file may keep the medial wall or leave subcortex
+        out; what it does not cover counts as unlabelled.
+
+        An ROI without any location is left out with a warning, and raises
+        EmptyROIError if nothing else is asked for.
 
         Parameters:
             rois (list[str]): ROI names as in :meth:`atlas_rois`.
             grayordinates (Grayordinates): The locations of the betas.
         """
-        path = self.cifti_dlabel_path(atlas, "170k")
-        img = self.read_cifti_dlabel(atlas, "170k")
+        names = self.atlas_rois(atlas)
+        if not self._offers("cifti_170k_dlabel_per_subject", atlas):
+            if not self._offers("cifti_170k_dlabel", atlas):
+                raise ValueError(
+                    f"Atlas {atlas!r} has no labels in fsLR. Subcortical regions can be "
+                    f"selected with structure=, for example 'HIPPOCAMPUS_LEFT'."
+                )
+            sub = None
+        path = self.cifti_dlabel_path(atlas, "170k", sub)
+        img = self.read_cifti_dlabel(atlas, "170k", sub)
         keys = np.asarray(img.dataobj)[0]
         source = Grayordinates(img.header.get_axis(1))
 
@@ -714,7 +809,14 @@ class ROIAccess:
         # The manifest writes '_' where the source atlas has '-' (mFus-faces).
         table = img.header.get_axis(0).label[0]
         key_of = {name.replace("-", "_"): key for key, (name, _) in table.items() if key != 0}
-        missing = [roi for roi in rois if roi.replace("-", "_") not in key_of]
-        if missing:
-            raise DataNotFoundError(f"ROIs {missing} are not in {path}; it holds {sorted(key_of)}")
-        return np.isin(labels, [key_of[roi.replace("-", "_")] for roi in rois])
+        # A name that the atlas lists but does not use may lack a key in the file.
+        unknown = [r for r in rois if r.replace("-", "_") not in key_of and r not in names]
+        if unknown:
+            raise DataNotFoundError(f"ROIs {unknown} are not in {path}; it holds {sorted(key_of)}")
+        used = set(np.unique(labels))
+        empty = [r for r in rois if key_of.get(r.replace("-", "_")) not in used]
+        if len(empty) == len(rois):
+            raise self._empty_error(empty, atlas, path, sub)
+        if empty:
+            warnings.warn(f"Left out: {self._empty_error(empty, atlas, path, sub)}", stacklevel=2)
+        return np.isin(labels, [key_of[r.replace("-", "_")] for r in rois if r not in empty])

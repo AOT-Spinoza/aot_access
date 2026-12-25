@@ -23,6 +23,10 @@ class DataNotFoundError(AOTAccessError, FileNotFoundError):
     """
 
 
+class EmptyROIError(DataNotFoundError):
+    """An ROI exists by name, but has no voxel or vertex in the file asked for."""
+
+
 def require(path, what):
     """Raise :class:`DataNotFoundError` naming ``what`` and ``path`` if absent."""
     if not path.exists():

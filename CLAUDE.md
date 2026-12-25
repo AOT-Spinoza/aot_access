@@ -54,8 +54,12 @@ of the package is imported instead. Library code supports Python 3.9.
   dilated cortex (`cortex_dil`), without subcortex. No mask is applied to `fsnative` and `fsLR`.
 - **NaN is missing, zero is data** in the betas. `to_nifti` writes 0 outside the selection, the
   other writers NaN.
-- **HCP space** comes from the CIFTI files only. The ROI label files named `fsLR170k` hold 32k
-  surfaces; the reader refuses them until they are exported again.
+- **HCP space** comes from the CIFTI files only. Some cortical locations are NaN: average with
+  `np.nanmean`.
+- **ROIs** are the subject's own labels in every space (`roi=`). In `fsLR` they come from the
+  subject's 170k label file; the group's file is used only where the library has no other. An
+  ROI without a voxel raises `EmptyROIError`; it is never an empty selection. Names repeat
+  between atlases, so keep the atlas with the name. Cortical ROIs in MNI space are approximate.
 - **Voxel sizes** are `2p0mm` (default) and `1p25mm`. The raw data are about 1.7 mm; there are no
   derivatives at that size.
 - **Runs.** Some raw runs were aborted. `discovery.runs` gives the analysed ones.
@@ -64,9 +68,11 @@ of the package is imported instead. Library code supports Python 3.9.
 
 `ROIAccess` and `LocalizerAccess` hard-code no names or paths. They read `MANIFEST.yaml` of the
 ROI library and one `manifest.yaml` per localizer (`floc`, `time`, `prf`), including the path
-templates. The name of the MNI template comes from there too. A localizer folder counts only if
-its manifest names that folder. ROI volumes in the folder `fsnative_volume` are on the grid of
-the T1w betas. `schemas/localizer-manifest.example.yaml` documents the localizer schema.
+templates. The name of the MNI template comes from there too, and so do the ROIs that a subject
+lacks: use `ROIAccess.missing_rois`, because the raw key also lists ROIs that are empty in some
+files only. A localizer folder counts only if its manifest names that folder. ROI volumes in the
+folder `fsnative_volume` are on the grid of the T1w betas.
+`schemas/localizer-manifest.example.yaml` documents the localizer schema.
 
 ## Paths
 

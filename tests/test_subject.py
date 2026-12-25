@@ -10,16 +10,9 @@ from AOTaccess.subject import AOTSubject
 
 
 class _StubRoi:
-    """Stand-in for ROIAccess used by the _resolve_roi_query 'all' branch.
-
-    Mirrors the real manifest: rois() pools names across atlases, while
-    atlas_rois() partitions them per atlas.
-    """
-    def rois(self, subject=None):
-        return ["A", "B", "C"]
-
-    def atlas_rois(self, atlas):
-        return {"demo": ["A", "B", "C"], "other": ["C", "D"]}[atlas]
+    """Stand-in for ROIAccess used by the _resolve_roi_query 'all' branch."""
+    def atlas_rois(self, atlas, subject):
+        return {"demo": ["A", "B", "C"], "other": ["C"]}[atlas]
 
 
 def _stub_subject():

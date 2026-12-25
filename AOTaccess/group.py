@@ -98,7 +98,8 @@ class AOTGroup:
         (``space``, ``hemi``, ``structure``, ``atlas``, ``zscore``). Trial
         counts are the same per session across subjects. Location counts
         differ in T1w and fsnative; with ``space="fsLR"`` every column is the
-        same place in every subject, so the arrays can be stacked.
+        same place in every subject, so the arrays can be stacked. With ``roi=``
+        they cannot: it selects each subject's own labels.
 
         **Rows are not aligned**: each subject saw the videos in another order
         and in other sessions. To compare subjects trial by trial, use

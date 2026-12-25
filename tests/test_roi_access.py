@@ -6,8 +6,9 @@ import pytest
 import yaml
 from nibabel.cifti2 import BrainModelAxis, LabelAxis
 
+from AOTaccess.cifti_access import CiftiAccess
 from AOTaccess.roi_access import ROIAccess
-from AOTaccess.errors import DataNotFoundError
+from AOTaccess.errors import DataNotFoundError, EmptyROIError
 from AOTaccess.grayordinates import Grayordinates
 
 
@@ -260,6 +261,104 @@ def test_unknown_template_raises(synthetic_roi):
         r.resolve("not_a_template", sub=1)
 
 
+# ----- ROIs that are empty or absent -------------------------------------------
+
+
+@pytest.fixture
+def library_2(synthetic_roi):
+    """A manifest 2.0: 'surf' and 'surf2' share the name X, and 'seg' is a volume."""
+    def files(atlas, roi, template, hemis, **more):
+        return [{"atlas": atlas, "roi": roi, "hemi": h, "template": template, **more} for h in hemis]
+
+    def edit(manifest):
+        both = {"L": ["X", "Y", "Z"], "R": ["X", "Y"]}
+        manifest["manifest_schema_version"] = "2.0.0"
+        manifest["atlases"] = {
+            "surf": {"rois": ["X", "Y", "Z"], "rois_by_hemi": both},
+            "surf2": {"rois": ["X"], "rois_by_hemi": {"L": ["X"], "R": ["X"]}},
+            "drawn": {"rois": ["D"], "rois_by_hemi": {"L": ["D"], "R": ["D"]}},
+            "seg": {"rois": ["S", "T"], "rois_by_hemi": {"L": [], "R": [], "bilateral": ["S", "T"]}},
+        }
+        manifest["rois"] = {r: {} for r in "XYZDST"}
+        for spec in manifest["path_templates"].values():
+            spec["atlases"] = ["surf", "surf2", "drawn", "seg"]
+        manifest["path_templates"]["fsnative_surface_label"] = {
+            "template": "sub-{sub}/fsnative/{atlas}_{hemi}_{roi}.label.gii",
+            "parameters": ["sub", "atlas", "hemi", "roi"], "atlases": ["surf", "surf2", "drawn"]}
+        manifest["path_templates"]["group_mni_majority_per_hemi"] = {
+            "template": "group/{atlas}_{hemi}_{roi}_{res}_{cons}.nii.gz",
+            "parameters": ["atlas", "hemi", "roi", "res", "cons"], "atlases": ["surf"]}
+        volume = "fsnative_volume_mask_bilateral"
+        manifest["subjects"] = {"sub-001": {
+            "rois": list("XYZST"),
+            "missing_rois": {"X": "surf: empty in every file", "Y": "surf: empty at 2 mm",
+                             "Z": "surf: empty in every file", "D": "drawn: no files",
+                             "S": "seg: empty at 2 mm", "T": "seg: no files"},
+            "empty_outputs": files("surf", "X", "fsnative_surface_label", "LR")
+            + files("surf", "Y", "fsnative_surface_label", "R")
+            + files("surf", "Y", volume, ["bilateral"], res="2p0mm", cons=["balanced"])
+            + files("surf", "Z", "fsnative_surface_label", "L")
+            + files("seg", "S", volume, ["bilateral"], res="2p0mm", cons=["labels"]),
+            "absent_outputs": [f for res in ("1p25mm", "2p0mm")
+                               for f in files("seg", "T", volume, ["bilateral"], res=res, cons=["labels"])],
+            "absent_atlases": ["drawn"],
+        }}
+
+    _edit_manifest(synthetic_roi, edit)
+    return ROIAccess(root_dir=synthetic_roi)
+
+
+def test_only_rois_without_any_voxel_are_missing(library_2):
+    r = library_2
+    assert set(r.missing_rois(1, "surf")) == {"X", "Z"}              # Y has vertices on the left
+    assert r.missing_rois(1, "surf2") == {}
+    assert r.missing_rois(1, "seg") == {"T": "seg: no files"}        # S has voxels at 1.25 mm
+    assert set(r.missing_rois(1, "drawn")) == {"D"}
+    assert set(r.missing_rois(1)) == {"Z", "D", "T"}                 # X exists in surf2
+    assert r.rois(subject=1) == ["X", "Y", "S"]
+    assert r.atlas_rois("surf") == ["X", "Y", "Z"]
+    assert r.atlas_rois("surf", subject=1) == ["Y"]
+    assert r.atlas_rois("surf2", subject=1) == ["X"]
+    assert r.atlas_rois("drawn", subject=1) == []
+
+
+def test_missing_rois_of_an_older_manifest(synthetic_roi):
+    """Version 1 lists the ROIs without files, and nothing about empty ones."""
+    _edit_manifest(synthetic_roi, lambda m: m["subjects"]["sub-001"].update(missing_rois={"SSS": "not drawn"}))
+    r = ROIAccess(root_dir=synthetic_roi)
+    assert r.missing_rois(1) == r.missing_rois(1, "seg") == {"SSS": "not drawn"}
+    assert r.missing_rois(1, "demo") == {}
+    assert r.rois(subject=1) == ["AAA"] and r.atlas_rois("seg", subject=1) == []
+
+
+def test_an_empty_file_is_an_error_with_the_reason(library_2):
+    r = library_2
+    volume = nib.Nifti1Image(np.zeros((2, 2, 2), np.uint8), np.eye(4))
+    label = nib.gifti.GiftiImage(darrays=[nib.gifti.GiftiDataArray(np.zeros(4, np.int32), datatype="NIFTI_TYPE_INT32")])
+    for path, image, read in (
+        (r.mask_path(1, "Y", atlas="surf"), volume, lambda: r.read_mask(1, "Y", atlas="surf")),
+        (r.surface_label_path(1, "Y", "R", atlas="surf"), label,
+         lambda: r.read_surface_label(1, "Y", "R", atlas="surf")),
+        (r.group_majority_path("Y", "L", atlas="surf"), volume,
+         lambda: r.read_group_majority("Y", "L", atlas="surf")),
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with pytest.raises(DataNotFoundError, match="not found") as error:
+            read()
+        assert not isinstance(error.value, EmptyROIError)
+        nib.save(image, str(path))
+        with pytest.raises(EmptyROIError, match=f"Y .atlas surf. in .*{path.name}") as error:
+            read()
+        assert ("surf: empty at 2 mm" in str(error.value)) == ("group" not in str(path))
+    with pytest.raises(DataNotFoundError, match="not found(.|\n)*T: seg: no files"):
+        r.read_mask(1, "T", atlas="seg")
+
+
+def test_an_atlas_without_files_of_a_kind(library_2):
+    with pytest.raises(ValueError, match="'seg' has no 'fsnative_surface_label' files.*'surf', 'surf2'"):
+        library_2.read_surface_label(1, "S", "L", atlas="seg")
+
+
 @pytest.mark.cluster
 def test_real_manifest_lists_known_atlases(aot_config):
     r = ROIAccess(config=aot_config)
@@ -282,7 +381,8 @@ def test_sub006_is_a_first_class_subject(aot_config):
     """sub-006 joined the ROI library on 2026-08-21."""
     r = ROIAccess(config=aot_config)
     assert "sub-006" in r.subjects()
-    assert r.missing_rois(6) == {}
+    for atlas in ("wang_2015", "glasser_2016", "rosenke_2021"):
+        assert r.missing_rois(6, atlas) == {}
     # same ROI set as an established subject
     assert set(r.rois(subject=6)) == set(r.rois(subject=5))
     mask = r.read_mask(6, "V1v", atlas="wang_2015", space="T1w", res="2p0mm")
@@ -292,10 +392,31 @@ def test_sub006_is_a_first_class_subject(aot_config):
 
 
 @pytest.mark.cluster
+def test_real_empty_rois(aot_config):
+    """IPS5 of sub-006 is so small that it has no voxel at 2 mm on the right, but it is there."""
+    r = ROIAccess(config=aot_config)
+    assert "IPS5" in r.atlas_rois("wang_2015", subject=6)
+    with pytest.raises(EmptyROIError, match="IPS5: wang_2015: empty in fsnative volume res-2p0mm"):
+        r.read_mask(6, "IPS5", hemi="R")
+    assert r.read_mask(6, "IPS5", hemi="L").any()
+    assert r.read_mask(6, "IPS5", hemi="R", res="1p25mm").any()
+    assert np.any(r.read_surface_label(6, "IPS5", "R"))
+    # names that FreeSurfer's DKT atlas does not use, while DK does
+    assert set(r.missing_rois(6, "fs_aparc_dkt")) == {"bankssts", "corpuscallosum", "frontalpole", "temporalpole"}
+    assert "bankssts" in r.rois(subject=6) and "corpuscallosum" not in r.rois(subject=6)
+    # FreeSurfer found these voxels in some subjects only
+    for sub in (1, 6):
+        assert ("non_WM_hypointensities" in r.atlas_rois("fs_aseg", subject=sub)) == (sub == 1)
+    with pytest.raises(DataNotFoundError, match="does not have the ROI"):
+        r.read_mask(6, "non_WM_hypointensities", atlas="fs_aseg")
+
+
+@pytest.mark.cluster
 def test_real_defaults_resolve_for_mni_and_aseg(aot_config):
     """The default res/cons must resolve on the real store, not just T1w+wang."""
     r = ROIAccess(config=aot_config)
-    assert r.mask_path(6, "V1v", atlas="wang_2015", space="MNI").exists()
+    assert "space-MNI152NLin6Asym" in r.mask_path(6, "V1v", space="MNI").name
+    assert r.read_mask(6, "V1v", space="MNI").shape == (113, 136, 113)
     assert r.available_cons(6, "fs_aseg") == ["labels"]
     assert r.mask_path(6, "Left_Hippocampus", atlas="fs_aseg").exists()
 
@@ -383,7 +504,7 @@ def test_170k_label_file_on_the_32k_mesh_is_refused(write_dlabel):
     keys = np.ones(64984)
     write_dlabel("demo", axis, keys, {1: "A"}, den="32k")
     r = ROIAccess(root_dir=write_dlabel("demo", axis, keys, {1: "A"}))
-    with pytest.raises(ValueError, match="demo_170k.*64,984 .*170,494 .*aot_roi must re-export"):
+    with pytest.raises(ValueError, match="demo_170k.*64,984 .*170,494 .*older version"):
         r.read_cifti_dlabel("demo", den="170k")
     assert r.read_cifti_dlabel("demo", den="32k").shape == (1, 64984)
 
@@ -410,7 +531,7 @@ def test_170k_labels_are_matched_by_vertex_and_voxel(write_dlabel):
         mask("???")                                           # the background is not an ROI
 
     other = write_dlabel("moved", _cortex([1], [0]) + _voxels("THALAMUS_LEFT", [[3, 3, 3]]), [1, 1, 1], {1: "V1"})
-    with pytest.raises(ValueError, match="aot_roi must re-export"):
+    with pytest.raises(ValueError, match="moved_170k.* are not those of 170k data"):
         ROIAccess(root_dir=other).read_cifti_mask(["V1"], space, atlas="moved")
 
 
@@ -446,15 +567,28 @@ def test_new_atlases_need_only_the_manifest(synthetic_roi):
 
 
 @pytest.mark.cluster
-@pytest.mark.parametrize("atlas", ["wang_2015", "glasser_2016", "rosenke_2021"])
-def test_real_170k_dlabels_are_right_or_refused(aot_config, atlas):
-    """Passes before and after aot_roi re-exports the files, never with wrong data."""
+@pytest.mark.parametrize("atlas", ["wang_2015", "glasser_2016", "rosenke_2021",
+                                   "fs_aparc_dk", "fs_aparc_dkt", "fs_aparc_a2009s"])
+def test_real_170k_dlabels_have_the_locations_of_the_betas(aot_config, atlas):
     r = ROIAccess(config=aot_config)
-    meshes = set(nib.load(r.cifti_dlabel_path(atlas, "170k")).header.get_axis(1).nvertices.values())
-    if meshes == {59292}:
-        img = r.read_cifti_dlabel(atlas, "170k")
-        names = {n.replace("-", "_") for n, _ in img.header.get_axis(0).label[0].values()}
-        assert set(r.atlas_rois(atlas)) <= names
-    else:
-        with pytest.raises(ValueError, match="aot_roi must re-export"):
-            r.read_cifti_dlabel(atlas, "170k")
+    betas = CiftiAccess(config=aot_config).grayordinates(1)
+    published = not atlas.startswith("fs_")
+    for sub in [*range(1, 9)] + [None] * published:
+        img = r.read_cifti_dlabel(atlas, "170k", sub=sub)
+        assert img.shape == (1, 170494) and Grayordinates(img.header.get_axis(1)) == betas
+        table = img.header.get_axis(0).label[0]
+        names = {name.replace("-", "_") for name, _ in table.values()}
+        assert set(r.atlas_rois(atlas)) - {"Medial_wall"} <= names
+        # the manifest knows which ROIs have no location in this file
+        used = {table[key][0].replace("-", "_") for key in np.unique(img.dataobj) if key}
+        assert used == set(r.atlas_rois(atlas, subject=sub))
+
+
+@pytest.mark.cluster
+def test_real_labels_of_subject_and_group_are_alike(aot_config):
+    """Most locations agree; if all did, one file would have been copied to the other."""
+    r = ROIAccess(config=aot_config)
+    for atlas in ("wang_2015", "glasser_2016", "rosenke_2021"):
+        own, group = (np.asarray(r.read_cifti_dlabel(atlas, "170k", sub=s).dataobj)[0] for s in (6, None))
+        labelled = (own != 0) | (group != 0)
+        assert 0.95 < np.mean(own[labelled] == group[labelled]) < 0.99

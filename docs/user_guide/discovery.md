@@ -11,7 +11,7 @@ discovery.sessions(sub=1)         # [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 'fLo
 discovery.runs(sub=1, ses=1)      # [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 len(discovery.videos(sub=1))      # 2160
 discovery.atlases()[:3]           # ['wang_2015', 'glasser_2016', 'rosenke_2021']
-len(discovery.rois(subject=1))    # 557, all atlases together
+len(discovery.rois(subject=1))    # 555, all atlases together
 discovery.localizers()            # ['floc', 'prf', 'time']
 ```
 

@@ -59,8 +59,8 @@ selection and return the voxels in the same order:
 - **`mask=`**: your own boolean array, 3-D or with one value per voxel of the
   brain mask. It may not contain NaN.
 
-Give one of them, not both. Either is limited to the brain mask. An ROI or mask
-that leaves nothing raises a `ValueError`.
+Give one of them, not both. Either is limited to the brain mask. A selection that
+leaves nothing raises a `ValueError`, and an ROI without voxels an `EmptyROIError`.
 
 ```python
 sub = AOTSubject(1)
@@ -106,7 +106,8 @@ betas = group.get_betas(1, space="fsLR", structure="cortex", hemi="L")
 {s: b.shape for s, b in betas.items()}     # {1: (720, 54216), 3: (720, 54216)}
 ```
 
-In `fsLR` the columns are the same places in everyone. The rows are not the same
+In `fsLR` the columns are the same places in everyone, unless you choose them with
+`roi=`, which takes each subject's own labels. The rows are not the same
 trials: every subject saw the videos in another order. To compare subjects trial
 by trial go through the trial table or `get_video_betas`. Here the latter
 averages the two viewings by default, while `AOTSubject.get_video_betas` returns

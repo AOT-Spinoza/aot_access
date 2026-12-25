@@ -64,10 +64,10 @@ open_points:
     question: >
       Files that users need, but that contain paths on our servers. BIDS:
       events.tsv, metadata.json, expsettings.yml, log.txt and the files of the
-      memory task. JSON files and manifests of glmsingle, localizers,
-      transforms, roi (also under group/) and a few of aot_prep. FreeSurfer:
-      stats, and the headers of volumes and surfaces. Pycortex: some of the
-      surfaces (.gii). Shorten the paths before the upload?
+      memory task. JSON files and manifests of glmsingle, localizers and
+      transforms, and a few of aot_prep. FreeSurfer: stats, and the headers of
+      volumes and surfaces. Pycortex: some of the surfaces (.gii). Shorten the
+      paths before the upload?
   empty_phasediff:
     for: owner
     default: exclude
@@ -142,8 +142,13 @@ open_points:
     question: >
       derivatives/atlases (0.6 GiB) holds copies of atlases by others, which have
       their own licences and download pages. The ROI store publishes regions
-      derived from them (Wang 2015, Glasser 2016, Rosenke 2021), and its group/
-      folder is close to the atlases themselves. Is that allowed for each?
+      derived from them, and its CIFTI labels and group maps are close to the
+      atlases themselves. Its README gives the terms of each. Wang 2015: no
+      licence stated, redistribution to be confirmed with the authors. Glasser
+      2016: the Open Access Data Use Terms of the Human Connectome Project, which
+      also hold for the files made from it. Rosenke 2021: no licence stated with
+      the download, which asks for a citation; the article is CC BY 4.0. Is
+      publishing them settled for each?
   template_subjects:
     for: owner
     default: publish fsaverage, exclude the HCP template
@@ -152,14 +157,6 @@ open_points:
       FreeSurfer's template and usually shipped with such data.
       pycortex/db/hcp_999999* (0.2 GiB) is made from Human Connectome Project
       data, which has its own terms of use. Right?
-  roi_cifti:
-    for: owner
-    blocks: true
-    default: publish once re-exported
-    question: >
-      roi/group/cifti/*space-fsLR170k*_dlabel.nii hold 64,984 locations, so they
-      are 32k surfaces under a 170k name. They are about to be exported again;
-      remove this point when that is done.
   quality_reports:
     for: owner
     default: exclude
@@ -319,10 +316,10 @@ stores:
     root: derivatives/roi
     rules:
       - {id: backups_and_caches, exclude: "{_backup_*,_logs,_pycortex_cache}/**", prune: true, why: "backup, logs and cache of the ROI toolchain"}
-      - {id: records, publish: "{MANIFEST.yaml,_resources/*.json,sub-*/{fsnative,fsnative_volume,mni_volume,qc}/**/*.json}", open: internal_paths}
+      - {id: dataset_files, publish: "{README.md,MANIFEST.yaml,SHA256SUMS,dataset_description.json,index.tsv}"}
       - {id: resources, publish: "_resources/*"}
-      - {id: group_cifti, publish: "group/cifti/**", open: roi_cifti}
-      - {id: group, publish: "group/**", open: atlases}
+      - {id: group, publish: "group/{cifti,fsaverage,mni_volume,qc}/**", open: atlases}
+      - {id: cifti, publish: "sub-*/cifti/**", open: atlases}
       - {id: subjects, publish: "sub-*/{fsnative,fsnative_volume,mni_volume,qc}/**"}
 
   localizers:

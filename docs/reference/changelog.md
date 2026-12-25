@@ -30,6 +30,12 @@ There has been no numbered release yet. The newest changes come first.
 - {class}`~AOTaccess.localizer_access.LocalizerAccess` reads the category and
   duration localizers: `conditions`, `read_trials`, `read_betas`,
   `read_timeseries`, `reliability_null` and `cifti_path`.
+- **ROIs in `fsLR`.** `roi=` and `atlas=` work with `space="fsLR"`, for every atlas
+  except `fs_aseg`, and select the subject's own labels as in the other spaces.
+  {meth}`~AOTaccess.roi_access.ROIAccess.read_cifti_dlabel` and `cifti_dlabel_path`
+  take `sub` for these files. See {doc}`../user_guide/rois_and_groupings`.
+- {meth}`~AOTaccess.roi_access.ROIAccess.atlas_rois` takes `subject`, and
+  {meth}`~AOTaccess.roi_access.ROIAccess.missing_rois` takes `atlas`.
 - 7T quantitative anatomy:
   {meth}`~AOTaccess.anatomy_access.AnatomyAccess.read_anat7t` reads the maps at
   0.5 mm, or with `resolution="2p0mm"` or `"1p25mm"` on the grid of the betas.
@@ -61,9 +67,18 @@ There has been no numbered release yet. The newest changes come first.
   half a degree.
 - The gaze filters of `apply_filters=True` work in degrees whatever `units` you
   ask for. With `"px"` and `"video"` they were applied to the wrong unit.
-- An ROI or mask that selects no voxel raises a `ValueError` instead of returning
-  an empty array, and so does a mask that contains NaN. `get_roi_mask` warns when
-  less than half of an ROI is inside the brain mask.
+- **New version of the ROI library** (0.2.0). The masks and labels in the subject's
+  own space were made again and are the same as before. The MNI volumes are new:
+  they are now in MNI152NLin6Asym at 1.6 mm (`res-1p6mm`), and were in
+  MNI152NLin2009cAsym at 1.25 mm. Cortical ROIs in MNI space are approximate. The
+  label files named `170k` now fit the CIFTI betas; they held 32k surfaces.
+- An ROI without a voxel or vertex in the file asked for raises
+  {class}`~AOTaccess.errors.EmptyROIError`. In a list of ROIs it is left out with a
+  warning. `"all"`, `rois(subject)` and `get_available_rois` leave out ROIs that the
+  subject does not have, such as FreeSurfer's unused names.
+- An ROI outside the brain mask and a mask that selects no voxel raise a `ValueError`
+  instead of returning an empty array, and so does a mask that contains NaN.
+  `get_roi_mask` warns when less than half of an ROI is inside the brain mask.
 - `runs()` lists the runs that were analysed, without runs that were aborted.
 - `get_session_uniqe_video_indexes` returns the videos in ascending order.
 - `localizers()` lists a folder only if its manifest names that same folder, so

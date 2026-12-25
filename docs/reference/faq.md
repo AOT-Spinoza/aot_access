@@ -34,8 +34,14 @@ resampled them to 2.0 and to 1.25 mm. The 1.25 mm data are smoother, not finer.
 
 ## Can I use ROIs with the fsLR betas?
 
-Not by name yet: the label files for the 59k surfaces have to be exported again.
-See the note in {doc}`../user_guide/betas`. `structure` and `hemi` work.
+Yes: `sub.get_betas(1, space="fsLR", roi="V1v")`, with every atlas except
+`fs_aseg`. The labels are the subject's own. For subcortical regions use
+`structure`. See {doc}`../user_guide/rois_and_groupings`.
+
+## Why does an ROI raise EmptyROIError?
+
+The ROI has no voxels in the space and resolution you asked for. The message
+gives the reason; see {doc}`../user_guide/rois_and_groupings`.
 
 ## How do I know what exists?
 

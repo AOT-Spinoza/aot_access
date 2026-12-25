@@ -21,6 +21,10 @@ except DataNotFoundError as error:
 # GLMsingle session betas not found: .../derivatives/glmsingle/per_session/sub-001/ses-99/...
 ```
 
+{class}`~AOTaccess.errors.EmptyROIError` is a `DataNotFoundError` too. It means
+that an ROI exists by name, but has no voxel or vertex in the file asked for; see
+{doc}`rois_and_groupings`.
+
 ## Wrong arguments
 
 Arguments that cannot work raise a `ValueError` that says what is possible:

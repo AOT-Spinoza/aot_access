@@ -7,6 +7,7 @@ reads them.
 
 import hashlib
 import json
+from functools import partial
 
 import nibabel as nib
 import numpy as np
@@ -15,7 +16,7 @@ import yaml
 from nibabel.cifti2 import BrainModelAxis, LabelAxis, ScalarAxis
 
 from AOTaccess.config import Config
-from AOTaccess.errors import DataNotFoundError
+from AOTaccess.errors import DataNotFoundError, EmptyROIError
 from AOTaccess.group import AOTGroup
 from AOTaccess.subject import AOTSubject
 
@@ -104,12 +105,18 @@ def _write_events(root, ses, movies):
 
 
 def _write_rois(d):
-    """'demo' (A: both hemispheres, B-left: left only) and a hand-drawn atlas, also with an A."""
+    """'demo' and a hand-drawn atlas, both with an ROI called A.
+
+    In demo A lies in both hemispheres and B-left in the left only. E is empty
+    everywhere, and A is empty in the left hemisphere of the volume at 1p25mm.
+    """
     vertices = {
         ("demo", "A", "L"): [1, 2], ("demo", "A", "R"): [0], ("demo", "B_left", "L"): [2, 3],
+        ("demo", "E", "L"): [], ("demo", "E", "R"): [],
         ("manual_retinotopy", "A", "L"): [4], ("manual_retinotopy", "A", "R"): [3],
     }
-    voxels = {("demo", "A"): [0, 4], ("demo", "B_left"): [5], ("manual_retinotopy", "A"): [7, 9]}
+    voxels = {("demo", "A"): [0, 4], ("demo", "B_left"): [5], ("demo", "E"): [],
+              ("manual_retinotopy", "A"): [7, 9]}
     sub = d / "roi/sub-001"
     for (atlas, roi, hemi), at in vertices.items():
         label = np.zeros(N_VERTICES[hemi], dtype=np.int32)
@@ -117,20 +124,21 @@ def _write_rois(d):
         array = nib.gifti.GiftiDataArray(label, intent="NIFTI_INTENT_LABEL", datatype="NIFTI_TYPE_INT32")
         _save(nib.gifti.GiftiImage(darrays=[array]), sub / f"fsnative/{atlas}_{hemi}_{roi}.label.gii")
     for (atlas, roi), at in voxels.items():
-        mask = np.zeros(GRID, dtype=np.uint8)
-        mask.flat[at] = 1
+        mask = np.isin(np.arange(np.prod(GRID)), at).reshape(GRID).astype(np.uint8)
         _save(
             nib.Nifti1Image(mask, np.eye(4)),
             sub / f"fsnative_volume/atlas-{atlas}/res-2p0mm/cons-balanced/{roi}.nii.gz",
         )
-    for (roi, hemi), at in {("A", "L"): 4, ("A", "R"): 6, ("B_left", "L"): 5}.items():
-        mask = np.zeros(GRID, dtype=np.uint8)
-        mask.flat[at] = 1
+    for (roi, hemi), at in {("A", "L"): 4, ("A", "R"): 6, ("B_left", "L"): 5,
+                            ("E", "L"): [], ("E", "R"): []}.items():
+        mask = np.isin(np.arange(np.prod(GRID)), at).reshape(GRID).astype(np.uint8)
         _save(nib.Nifti1Image(mask, np.eye(4)), sub / f"fsnative_volume/demo_{hemi}_{roi}.nii.gz")
-    # The label files keep the medial wall and leave subcortex out.
-    for atlas, left, right in (
-        ("demo", {5: 1, 9: 1, 40000: 2, 7: 2}, {5: 1}),
-        ("manual_retinotopy", {1: 1}, {6: 1}),
+    # The label files keep the medial wall and leave subcortex out. Those of the
+    # group differ from the subject's own, which exist for demo only.
+    for name, left, right in (
+        ("sub-001/demo", {5: 1, 9: 1, 40000: 2, 7: 2}, {5: 1}),
+        ("group/demo", {1: 1}, {0: 1}),
+        ("group/manual_retinotopy", {1: 1}, {6: 1}),
     ):
         axis = BrainModelAxis.from_surface(np.arange(59292), 59292, name="CortexLeft")
         axis = axis + BrainModelAxis.from_surface(np.arange(59292), 59292, name="CortexRight")
@@ -140,11 +148,22 @@ def _write_rois(d):
         for vertex, key in right.items():
             keys[0, 59292 + vertex] = key
         table = {0: ("???", (0, 0, 0, 0)), 1: ("A", (1, 0, 0, 1)), 2: ("B-left", (0, 1, 0, 1))}
-        _save(nib.Cifti2Image(keys, (LabelAxis(["atlas"], [table]), axis)), d / f"roi/group/{atlas}.dlabel.nii")
+        _save(nib.Cifti2Image(keys, (LabelAxis(["atlas"], [table]), axis)), d / f"roi/{name}.dlabel.nii")
     manifest = {
-        "atlases": {"demo": {"rois": ["A", "B_left"]}, "manual_retinotopy": {"rois": ["A"]}},
-        "rois": {"A": {}, "B_left": {}},
-        "subjects": {"sub-001": {"rois": ["A", "B_left"]}},
+        "atlases": {
+            "demo": {"rois": ["A", "B_left", "E"], "rois_by_hemi": {"L": ["A", "B_left", "E"], "R": ["A", "E"]}},
+            "manual_retinotopy": {"rois": ["A"], "rois_by_hemi": {"L": ["A"], "R": ["A"]}},
+        },
+        "rois": {"A": {}, "B_left": {}, "E": {}},
+        "subjects": {"sub-001": {
+            "rois": ["A", "B_left", "E"],
+            "missing_rois": {"E": "demo: the atlas lists E but does not use it", "A": "demo: empty at 1.25 mm"},
+            "empty_outputs": [
+                {"atlas": "demo", "roi": "E", "hemi": h, "template": "fsnative_surface_label"} for h in "LR"
+            ] + [{"atlas": "demo", "roi": "A", "hemi": "L", "res": "1p25mm", "cons": ["balanced"],
+                  "template": "fsnative_volume_mask_per_hemi"}],
+            "absent_outputs": [], "absent_atlases": [],
+        }},
         "resolutions": {"fsnative": ["2p0mm"]},
         "path_templates": {
             "fsnative_surface_label": {
@@ -160,6 +179,9 @@ def _write_rois(d):
                 "parameters": ["sub", "atlas", "roi", "hemi", "res", "cons"],
             },
             "cifti_170k_dlabel": {"template": "group/{atlas}.dlabel.nii", "parameters": ["atlas"]},
+            "cifti_170k_dlabel_per_subject": {
+                "template": "sub-{sub}/{atlas}.dlabel.nii", "parameters": ["sub", "atlas"], "atlases": ["demo"],
+            },
         },
     }
     (d / "roi/MANIFEST.yaml").write_text(yaml.safe_dump(manifest))
@@ -326,6 +348,45 @@ def test_atlas_reaches_the_lookup(sub, dataset, space, demo, drawn):
         assert sub.get_video_betas(200, **kwargs).shape == (2, len(at))
 
 
+@pytest.mark.parametrize("space", SPACES)
+def test_an_empty_roi_is_an_error_not_an_empty_selection(sub, dataset, space):
+    """Its files exist, and "all" passes over it."""
+    kwargs = dict(space=space, atlas="demo")
+    with pytest.raises(EmptyROIError, match="of E .*\nE: demo: the atlas lists E"):
+        sub.get_betas(1, roi="E", **kwargs)
+    everything = sub.get_betas(1, roi=["A", "B_left"], **kwargs)
+    np.testing.assert_array_equal(sub.get_betas(1, roi="all", **kwargs), everything)
+    with pytest.warns(UserWarning, match="Left out: .*of E "):
+        np.testing.assert_array_equal(sub.get_betas(1, roi=["A", "B_left", "E"], **kwargs), everything)
+
+
+def test_fslr_rois_are_the_subjects_own(sub):
+    """The group's labels are used only where the subject has none."""
+    space = sub.grayordinates()
+
+    def at(sub, atlas="demo"):
+        return np.flatnonzero(roi.read_cifti_mask(["A"], space, atlas, sub)).tolist()
+
+    roi = sub.roi
+    assert at(1) == [1, 2, 5] and at(None) == [0, 4]
+    assert at(1, "manual_retinotopy") == at(None, "manual_retinotopy") == [0, 6]
+    assert roi.cifti_dlabel_path("demo", sub=1) == roi.roi_dir / "sub-001/demo.dlabel.nii"
+    assert roi.cifti_dlabel_path("demo", den="170k") == roi.roi_dir / "group/demo.dlabel.nii"
+    del roi.manifest["path_templates"]["cifti_170k_dlabel_per_subject"]      # an older library
+    assert at(1) == [0, 4]
+
+
+def test_an_atlas_without_surface_labels(sub):
+    """As FreeSurfer's aseg: the message says what to do instead."""
+    templates = sub.roi.manifest["path_templates"]
+    templates["cifti_170k_dlabel"]["atlases"] = ["demo"]
+    templates["fsnative_surface_label"]["atlases"] = ["demo"]
+    with pytest.raises(ValueError, match="no labels in fsLR.*structure="):
+        sub.get_betas(1, space="fsLR", roi="A", atlas="manual_retinotopy")
+    with pytest.raises(ValueError, match="no 'fsnative_surface_label' files; atlases that do: ..demo"):
+        sub.get_betas(1, space="fsnative", roi="A", atlas="manual_retinotopy")
+
+
 def test_arguments_that_make_no_sense_are_refused(sub):
     for kwargs, message in (
         (dict(space="fsaverage"), "Unknown space"),
@@ -371,8 +432,9 @@ def test_an_roi_outside_the_brain_mask_is_not_silently_lost(sub):
     sub._brain_mask.flat[[5, 6]] = True
     with pytest.warns(UserWarning, match="Only 1 of the 3 voxels.*default_mask='ncsnr'"):
         assert sub.get_roi_mask(["A", "B_left"], atlas="demo").sum() == 1
-    with pytest.warns(UserWarning), pytest.raises(ValueError, match="Nothing selected.*'ncsnr'"):
-        sub.get_betas(1, roi="A", atlas="demo")
+    for read in (sub.get_roi_mask, partial(sub.get_betas, 1)):
+        with pytest.raises(ValueError, match="Nothing selected.*'ncsnr'"):
+            read("A", atlas="demo")
 
 
 def test_roi_mask_of_one_hemisphere(sub):
@@ -749,14 +811,20 @@ def test_real_spaces_have_the_same_trial_order(aot_config):
 
 
 @pytest.mark.cluster
-def test_real_label_files_are_used_or_refused(aot_config):
-    """The 170k label files must be on the 59k mesh, or be refused by name."""
-    sub = AOTSubject(6, config=aot_config)
-    path = sub.roi.cifti_dlabel_path("wang_2015", "170k")
-    meshes = set(nib.load(path).header.get_axis(1).nvertices.values())
-    if meshes == {59292}:
-        betas = sub.get_betas(1, space="fsLR", roi="V1v")
-        assert betas.shape[0] == 720 and 300 < betas.shape[1] < 5000
-    else:
-        with pytest.raises(ValueError, match="170,494.*aot_roi must re-export"):
-            sub.get_betas(1, space="fsLR", roi="V1v")
+@pytest.mark.parametrize("subject", [1, 4, 6])
+def test_real_roi_means_agree_between_fslr_and_fsnative(aot_config, subject):
+    """The labels in fsLR cover the same cortex as the subject's own surface labels.
+
+    Over all eight subjects the lowest correlation in this session was 0.993 for
+    these ROIs. It is lower in V1 and for ROIs of a few vertices.
+    """
+    sub = AOTSubject(subject, config=aot_config)
+    areas = [("wang_2015", "hV4", "L"), ("wang_2015", "hV4", "R"), ("rosenke_2021", "hMT", "L"),
+             ("glasser_2016", "L_FFC_ROI", "L"), ("fs_aparc_dk", "cuneus", "L"), ("fs_aparc_dk", "cuneus", "R"),
+             ("fs_aparc_a2009s", "G_oc_temp_lat_fusifor", "R")]
+    fslr, fsnative = (
+        [np.nanmean(sub.get_betas(5, space=space, atlas=a, roi=r, hemi=h), axis=1) for a, r, h in areas]
+        for space in ("fsLR", "fsnative"))
+    r = np.corrcoef(fslr, fsnative)[:len(areas), len(areas):]
+    assert np.diag(r).min() > 0.99
+    assert (r.argmax(axis=1) == np.arange(len(areas))).all()      # also not the other hemisphere

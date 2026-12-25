@@ -5,13 +5,13 @@ Betas in three spaces
 The single-trial betas exist in the subject's volume (``T1w``), on the
 subject's own surfaces (``fsnative``) and in the 170,494 grayordinates of the
 HCP space (``fsLR``). The rows are the same trials in all three. This example
-reads one session in each space, compares V1 between the volume and the
-surface, and then uses ``fsLR`` for what it is good at: comparing two people.
+reads V1 in each space and compares its responses, and then uses ``fsLR`` for
+what it is good at: comparing two people.
 """
 
 # %%
-# The same session in three spaces
-# --------------------------------
+# The same ROI in three spaces
+# ----------------------------
 # One method reads them all. Blank trials have no beta, so there are 720 rows.
 
 import matplotlib.pyplot as plt
@@ -20,28 +20,24 @@ import numpy as np
 from AOTaccess.subject import AOTSubject
 
 sub = AOTSubject(1)
-volume = sub.get_betas(1, roi=["V1v", "V1d"], zscore=True)
-surface = sub.get_betas(1, roi=["V1v", "V1d"], space="fsnative", zscore=True)
-cortex = sub.get_betas(1, space="fsLR", structure="cortex", zscore=True)
-print("V1 in the volume    :", volume.shape)
-print("V1 on the surface   :", surface.shape)
-print("cortex in fsLR      :", cortex.shape)
+v1 = {}
+for space in ("T1w", "fsnative", "fsLR"):
+    betas = sub.get_betas(1, roi=["V1v", "V1d"], space=space, zscore=True)
+    print(f"V1 in {space:8s}:", betas.shape)
+    v1[space] = np.nanmean(betas, axis=1)       # some fsLR locations have no data
 
 # %%
-# V1 in the volume and on the surface
-# -----------------------------------
-# The mean response of V1 to each trial should not depend on the space. The two
-# are made from different volumes (2.0 mm and 1.25 mm), so they are not equal.
+# The mean response of V1 to each trial should hardly depend on the space. The
+# two surfaces were sampled from the same volume, at 1.25 mm. The volume here has
+# voxels of 2.0 mm, so it differs a little more.
 
-v1_volume = np.nanmean(volume, axis=1)
-v1_surface = np.nanmean(surface, axis=1)
-r = np.corrcoef(v1_volume, v1_surface)[0, 1]
-
-fig, ax = plt.subplots(figsize=(4, 4))
-ax.plot(v1_volume, v1_surface, ".", markersize=3)
-ax.set_xlabel("V1 response, T1w volume (z)")
-ax.set_ylabel("V1 response, fsnative surface (z)")
-ax.set_title(f"sub-001 ses-01, 720 trials, r = {r:.3f}")
+fig, axes = plt.subplots(1, 2, figsize=(8, 4), sharey=True)
+for ax, space in zip(axes, ("T1w", "fsLR")):
+    r = np.corrcoef(v1[space], v1["fsnative"])[0, 1]
+    ax.plot(v1[space], v1["fsnative"], ".", markersize=3)
+    ax.set_xlabel(f"V1 response, {space} (z)")
+    ax.set_title(f"sub-001 ses-01, 720 trials, r = {r:.3f}")
+axes[0].set_ylabel("V1 response, fsnative (z)")
 fig.tight_layout()
 
 # %%

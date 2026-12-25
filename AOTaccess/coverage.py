@@ -9,8 +9,8 @@ data were added, moved or cleaned up. It prints three things:
 * unknown entries: files and folders at the top of a store that nobody described
   in :data:`KNOWN_ENTRIES`, which is how newly added data gets noticed.
 
-The table does not cover every file: about half of them, mostly ROI masks of
-single regions, are listed in :data:`NOT_CHECKED` instead.
+The table does not cover every file. What it leaves out is listed in
+:data:`NOT_CHECKED`.
 
 What is expected is written down here, from the design of the study and the
 naming of the pipelines. It is never derived from the files on disk. The
@@ -58,7 +58,7 @@ RESOLUTIONS = ("2p0mm", "1p25mm")
 HEMIS = ("lh", "rh")
 VIDEOS = tuple(f"{v:04d}" for v in range(1, 2180))
 #: Template and resolution of the ROI volumes in MNI space.
-MNI_TEMPLATE, MNI_RESOLUTION = "MNI152NLin2009cAsym", "1p25mm"
+MNI_TEMPLATE, MNI_RESOLUTION = "MNI152NLin6Asym", "1p6mm"
 #: Clips one subject saw (the other 19 differ per subject), each in both directions.
 VIDEOS_PER_SUBJECT = 2160
 
@@ -67,7 +67,7 @@ BOLD_VARIANTS = ("rec-nordicstc_run-{run}_part-mag", "rec-nonnordicstc_run-{run}
                  "rec-nordic_run-{run}_part-mag", "rec-original_run-{run}_part-mag",
                  "rec-original_run-{run}_part-phase")
 
-#: GLMsingle maps per model type (B: fitted HRF, C: + GLMdenoise, D: + ridge).
+#: GLMsingle maps per model type (B fits the HRF, C adds GLMdenoise, D adds ridge).
 GLMSINGLE_MAPS = {
     "A": "betasmd meanvol onoffR2",
     "B": "FitHRFR2 HRFindex HRFindexrun R2 R2run betasmd meanvol",
@@ -106,10 +106,16 @@ FREESURFER_VOLUMES = ("orig/001 orig/T2raw rawavg orig orig_nu nu T1 T2 T2.norm 
                       "ribbon lh.ribbon rh.ribbon")
 FREESURFER_STATS = "aparc aparc.DKTatlas aparc.a2009s aparc.pial BA_exvivo BA_exvivo.thresh curv w-g.pct"
 
-SURFACE_ATLASES = ("wang_2015", "glasser_2016", "rosenke_2021",
-                   "fs_aparc_dk", "fs_aparc_dkt", "fs_aparc_a2009s")
+PUBLISHED_ATLASES = ("wang_2015", "glasser_2016", "rosenke_2021")
+#: Number of ROIs of each surface atlas (left hemisphere, right hemisphere, names in all).
+SURFACE_ATLASES = {"wang_2015": (25, 25, 25), "glasser_2016": (180, 180, 360),
+                   "rosenke_2021": (17, 16, 18), "fs_aparc_dk": (35, 35, 35),
+                   "fs_aparc_dkt": (35, 35, 35), "fs_aparc_a2009s": (75, 75, 75)}
 ROI_CONSTRAINTS = ("balanced", "liberal", "strict", "thick", "pyc_nearest", "pyc_trilinear",
                    "pyc_line_nearest", "pyc_line_trilinear")
+ASEG_ROIS = 44
+#: Subjects with one ROI less, because FreeSurfer found no non_WM_hypointensities.
+WITHOUT_HYPOINTENSITIES = (3, 4, 5, 6, 8)
 
 
 # --------------------------------------------------------------------------
@@ -156,14 +162,13 @@ KNOWN_GAPS = (
 #: What no row of the table covers. Printed under the table.
 NOT_CHECKED = """\
 Not checked (if one of these files is lost, this report does not show it)
-  roi                masks of single regions and the group maps; only whole segmentations are checked
   bids               ses-anat; resting-state runs and field maps of ses-AOTanat; sidecars of the anatomy
   anatomy            the ses-AOTanat images of sub-001 to sub-003
   freesurfer         intermediate files, transforms, colour tables and fsaverage
   pycortex           colour maps, fsaverage, and the caches made for the web viewer
   glmsingle          figures and the records of the runs
   video_annotations  second formats of the same data, such as the .npy and .mp4 files
-  all stores         README files, checksums and other records"""
+  all but roi        README files, checksums and other records"""
 
 
 # --------------------------------------------------------------------------
@@ -206,7 +211,10 @@ KNOWN_ENTRIES = {
     ("pycortex", "db"): f"{_COHORT} fsaverage hcp_999999 hcp_999999_avg",
     ("transforms", ""): _COHORT,
     ("transforms", "sub-{sub}"): f"{_MAIN} ses-fLocDur ses-pRF ses-AOTanat MNI",
-    ("roi", ""): f"{_COHORT} group MANIFEST.yaml _resources _logs _pycortex_cache _backup_*",
+    ("roi", ""): f"{_COHORT} group MANIFEST.yaml README.md SHA256SUMS dataset_description.json "
+                 "index.tsv _resources _logs _pycortex_cache _backup_*",
+    ("roi", "group"): "cifti fsaverage mni_volume qc",
+    ("roi", "sub-{sub}"): "cifti fsnative fsnative_volume mni_volume qc",
     ("localizers", ""): "prf floc time cifti prf_bu",
     ("eyetracking", ""): f"{_COHORT} README.md dataset_description.json manifest.yaml "
                          "trials.tsv qc_runs.tsv",
@@ -502,25 +510,61 @@ def _anatomy():
 
 
 def _roi():
-    yield Expected("roi", "manifest", files=("MANIFEST.yaml",))
+    yield Expected("roi", "manifest and tables", files=(
+        "MANIFEST.yaml", "README.md", "SHA256SUMS", "dataset_description.json", "index.tsv"))
+    yield Expected("roi", "MNI template", files=_fill(
+        f"_resources/tpl-CIT168_space-{MNI_TEMPLATE}_res-{MNI_RESOLUTION}_desc-brain_T1w.{{ext}}",
+        ext=("nii.gz", "json")))
     yield Expected("roi", "group CIFTI", files=_fill(
-        "group/cifti/atlas-{a}/group_space-fsLR{d}_atlas-{a}_dlabel.nii",
-        a=SURFACE_ATLASES[:3], d=("170k", "32k")))
-    segmentations = [(a, c) for a in SURFACE_ATLASES for c in ROI_CONSTRAINTS] + [("fs_aseg", "labels")]
+        "group/cifti/atlas-{a}/group_space-fsLR{d}_atlas-{a}_dlabel.{ext}",
+        a=PUBLISHED_ATLASES, d=("170k", "32k"), ext=("nii", "json")))
+    yield Expected("roi", "group fsaverage", files=_fill(
+        "group/fsaverage/atlas-{a}/group_space-fsaverage_atlas-{a}_hemi-{h}_mpm.{ext}",
+        a=PUBLISHED_ATLASES, h="LR", ext=("annot", "json")), counted=tuple(
+            (f"group/fsaverage/atlas-{a}", ("_desc-prob.func.gii", "_desc-prob.json"),
+             2 * sum(SURFACE_ATLASES[a][:2])) for a in PUBLISHED_ATLASES))
+    group = f"group/mni_volume/atlas-{{a}}/res-{MNI_RESOLUTION}/cons-{{c}}"
+    # the map of both hemispheres together exists for the names that both have
+    maps = {(a, c): left + right + (left + right - names)
+            for a, (left, right, names) in SURFACE_ATLASES.items() for c in ROI_CONSTRAINTS}
+    maps["fs_aseg", "labels"] = ASEG_ROIS
+    yield Expected("roi", "group MNI volume", counted=tuple(
+        (group.format(a=a, c=c), (f"_{x}.nii.gz", f"_{x}.json"), 2 * n)
+        for (a, c), n in maps.items() for x in ("desc-prob_probseg", "desc-majority_mask")))
+    yield Expected("roi", "group quality control", files=(
+        "group/qc/validation_report.json",
+        *_fill("group/qc/source_atlases/atlas-{a}_on-fsaverage.png", a=PUBLISHED_ATLASES)))
     for s in SUBJECTS:
         sub = f"sub-{fmt_sub(s)}"
+        yield Expected("roi", "CIFTI", s, None, _fill(
+            sub + "/cifti/atlas-{a}/" + sub + "_space-fsLR_den-170k_atlas-{a}_dlabel.{ext}",
+            a=SURFACE_ATLASES, ext=("nii", "json")))
         yield Expected("roi", "fsnative", s, None, _fill(
-            sub + "/fsnative/atlas-{a}/annot/" + sub + "_atlas-{a}_hemi-{h}.annot",
-            a=SURFACE_ATLASES, h=("L", "R")))
-        for res in RESOLUTIONS:
-            yield Expected("roi", f"volume {res}", s, None, tuple(
-                f"{sub}/fsnative_volume/atlas-{a}/res-{res}/cons-{c}/"
-                f"{sub}_atlas-{a}_res-{res}_cons-{c}_dseg.{ext}"
-                for a, c in segmentations for ext in ("nii.gz", "tsv")))
-        yield Expected("roi", f"MNI volume {MNI_RESOLUTION}", s, None, tuple(
-            f"{sub}/mni_volume/atlas-{a}/res-{MNI_RESOLUTION}/cons-{c}/"
-            f"{sub}_space-{MNI_TEMPLATE}_atlas-{a}_res-{MNI_RESOLUTION}_cons-{c}_dseg.{ext}"
-            for a, c in segmentations for ext in ("nii.gz", "tsv")))
+            sub + "/fsnative/atlas-{a}/annot/" + sub + "_atlas-{a}_hemi-{h}.{ext}",
+            a=SURFACE_ATLASES, h="LR", ext=("annot", "json")), counted=tuple(
+                (f"{sub}/fsnative/atlas-{a}/labels", (".label.gii", ".json"), 2 * (left + right))
+                for a, (left, right, _) in SURFACE_ATLASES.items()))
+        # masks of one hemisphere and of both; FreeSurfer's aseg has only the latter
+        masks = {(a, c): sum(n) for a, n in SURFACE_ATLASES.items() for c in ROI_CONSTRAINTS}
+        masks["fs_aseg", "labels"] = ASEG_ROIS - (s in WITHOUT_HYPOINTENSITIES)
+        for kind, folder, space, res in (
+            ("volume 2p0mm", "fsnative_volume", "", "2p0mm"),
+            ("volume 1p25mm", "fsnative_volume", "", "1p25mm"),
+            (f"MNI volume {MNI_RESOLUTION}", "mni_volume", f"_space-{MNI_TEMPLATE}", MNI_RESOLUTION),
+        ):
+            where = f"{sub}/{folder}/atlas-{{a}}/res-{res}/cons-{{c}}"
+            yield Expected("roi", kind, s, None, tuple(
+                f"{where}/{sub}{space}_atlas-{{a}}{h}_res-{res}_cons-{{c}}_dseg.{ext}".format(a=a, c=c)
+                for a, c in masks for h in (("",) if a == "fs_aseg" else ("", "_hemi-L", "_hemi-R"))
+                for ext in ("nii.gz", "tsv", "json")), counted=tuple(
+                    (where.format(a=a, c=c), ("_mask.nii.gz", "_mask.json"), 2 * n)
+                    for (a, c), n in masks.items()))
+        yield Expected("roi", "quality control", s, None, (
+            _fill(f"{sub}/qc/atlas-{{a}}_on-{sub}.png", a=PUBLISHED_ATLASES)
+            + _fill(sub + "/qc/atlas-{a}_volflat_res-{r}_cons-{c}.png", a=PUBLISHED_ATLASES,
+                    r=RESOLUTIONS, c=("balanced", "pyc_line_nearest"))
+            + _fill(sub + "/qc/atlas-{a}_volumetric_res-{r}_cons-{c}.png", a=PUBLISHED_ATLASES,
+                    r=RESOLUTIONS, c=ROI_CONSTRAINTS)))
 
 
 def _eyetracking():

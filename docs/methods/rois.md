@@ -25,10 +25,24 @@ choose how generous a mask is: `strict`, `balanced` (the default), `liberal`,
 {meth}`~AOTaccess.roi_access.ROIAccess.cons_info` prints the description.
 `fs_aseg` is a volume to begin with and has the single level `labels`.
 
+## Other spaces
+
+The surface labels of each subject were also moved to the 170k grayordinates of
+the CIFTI betas (`fsLR`), through the subject's own surface registration. That
+registration follows the folding of cortex, not HCP's functional alignment
+(MSMAll). These files have no labels in the subcortex.
+
+The volume masks exist in MNI space as well, in MNI152NLin6Asym at 1.6 mm, the grid
+of the subcortical part of the CIFTI files. The registration is tuned for the
+subcortex, so cortical regions in this space are approximate. They are also larger
+than in the subject's own space.
+
 ## Group products
 
 For every atlas there are maps in MNI space of the share of subjects in which a
-voxel belongs to a region, and majority maps. For the three published atlases
-there are also maps on fsaverage and CIFTI label files.
+voxel belongs to a region, and majority maps. A majority map is empty for a few
+small ROIs, such as `IPS5`, that overlap little between subjects. For the three
+published atlases there are also maps on fsaverage and CIFTI label files for all
+subjects.
 
 How to read all this is described in {doc}`../user_guide/rois_and_groupings`.

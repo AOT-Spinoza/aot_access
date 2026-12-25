@@ -115,12 +115,15 @@ New files in a store that exists already need steps 3 and 4 only.
 
 Names, spaces and file locations of ROIs and localizer maps come from the
 manifests, so the readers follow a new version by themselves. The coverage check
-does not, on purpose. Two changes are coming:
+does not, on purpose:
 
-- **ROI volumes in another MNI template**: set `MNI_TEMPLATE` and
-  `MNI_RESOLUTION` at the top of `coverage.py`.
-- **7T maps on the functional grids and on the surfaces**: add these files to
-  the function `_anatomy`. The release rules already know them.
+- **ROIs in another MNI template**: set `MNI_TEMPLATE` and `MNI_RESOLUTION` at the
+  top of `coverage.py`.
+- **A new atlas in the ROI library**: describe its regions there too, next to
+  `SURFACE_ATLASES`.
+
+One change is coming: 7T maps on the functional grids and on the surfaces. Add
+these files to the function `_anatomy`. The release rules already know them.
 
 ## Running the tests
 

@@ -10,7 +10,7 @@ builds them for you; this page helps when you read the files yourself.
 | `"T1w"` | `space-T1w` | the subject's own volume |
 | `"fsnative"` | `fsnative` | the subject's own FreeSurfer surfaces |
 | `"fsLR"` | `space-fsLR_den-170k` | HCP grayordinates |
-| `"MNI"` | the full template name, such as `space-MNI152NLin2009cAsym` | group volume of the ROI library |
+| `"MNI"` | the full template name, such as `space-MNI152NLin6Asym` | group volume of the ROI library |
 | | `space-fsaverage` | FreeSurfer's group surfaces, ROI library only |
 
 Which MNI template the ROI library uses is written in its manifest, and `"MNI"`
@@ -24,7 +24,8 @@ These masks are on the same grid as the `T1w` betas.
 
 Voxel sizes are written with a `p` for the decimal point: `res-2p0mm` and
 `res-1p25mm`. In Python pass `"2p0mm"` or `"1p25mm"`. The data were acquired at
-1.7 mm and resampled to these two grids during preprocessing.
+1.7 mm and resampled to these two grids during preprocessing. ROIs in MNI space
+are at `res-1p6mm`.
 
 ## Examples
 
@@ -32,7 +33,8 @@ Voxel sizes are written with a `p` for the decimal point: `res-2p0mm` and
 sub-001_ses-01_space-T1w_res-2p0mm_model-TYPED_desc-betasmd.nii.gz
 sub-001_ses-01_task-AOT_space-fsLR_den-170k_desc-betas_bold.dscalar.nii
 sub-001_atlas-wang_2015_hemi-L_label-V1v_res-2p0mm_cons-balanced_mask.nii.gz
-sub-001_space-MNI152NLin2009cAsym_atlas-wang_2015_label-V1v_res-1p25mm_cons-balanced_mask.nii.gz
+sub-001_space-MNI152NLin6Asym_atlas-wang_2015_label-V1v_res-1p6mm_cons-balanced_mask.nii.gz
+sub-001_space-fsLR_den-170k_atlas-wang_2015_dlabel.nii
 sub-001_ses-fLocDur_task-fLoc_space-T1w_res-2p0mm_contrast-facesVsOthers_stat-t_statmap.nii.gz
 ```
 

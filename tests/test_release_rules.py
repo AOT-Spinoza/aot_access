@@ -152,6 +152,13 @@ DERIVATIVES = "derivatives/"
     (DERIVATIVES + "stimuli/annotations/0001_rv.mp4/behavior_sdt/behavior_sdt.yaml", "publish", "annotations"),
     (DERIVATIVES + "stimuli/raw/a.mp4", "exclude", "stimulus_sources"),
     (DERIVATIVES + "roi/sub-001/.DS_Store", "exclude", "macos_files"),
+    (DERIVATIVES + "roi/index.tsv", "publish", "dataset_files"),
+    (DERIVATIVES + "roi/_logs/build_2026-12-25.log", "exclude", "backups_and_caches"),
+    (DERIVATIVES + "roi/_logs/state/sub-001.json", "exclude", "backups_and_caches"),
+    (DERIVATIVES + "roi/group/cifti/atlas-wang_2015/group_space-fsLR170k_atlas-wang_2015_dlabel.nii",
+     "publish", "group"),
+    (DERIVATIVES + "roi/sub-001/cifti/atlas-fs_aparc_dk/x_dlabel.json", "publish", "cifti"),
+    (DERIVATIVES + "roi/sub-001/fsnative/atlas-wang_2015/annot/x.json", "publish", "subjects"),
     ("private/anything", "exclude", "private"),
     ("sourcedata/sub-001/x.PAR", "exclude", "sourcedata"),
     ("temp/x", "exclude", "working_folders"),
@@ -172,6 +179,8 @@ def test_packaged_rules(packaged, path, action, rule_id):
     DERIVATIVES + "freesurfer_AOT/sub-006/surf/lh.seghead",
     DERIVATIVES + "pycortex/db/sub-001/anatomicals/raw_2p0mm.nii.gz",
     DERIVATIVES + "glmsingle/per_session/sub-001/ses-01/scratch.npy",
+    DERIVATIVES + "roi/build.log",
+    DERIVATIVES + "roi/group/new_maps/x.nii.gz",
 ])
 def test_new_files_are_unclassified(packaged, path):
     assert packaged.classify(path) is None
@@ -267,6 +276,8 @@ def test_held_back_until_reviewed(packaged, point, path):
     DERIVATIVES + "pycortex/db/sub-005/anatomicals/raw.nii.gz",
     DERIVATIVES + "aot_prep/sub-006/ses-01/anat/sub-006_ses-01_acq-GRE_inplaneT2_corrected.nii.gz",
     DERIVATIVES + "glmsingle/cifti/sub-001/ses-01/func/x_manifest.json",
+    DERIVATIVES + "roi/group/cifti/atlas-wang_2015/group_space-fsLR170k_atlas-wang_2015_dlabel.nii",
+    DERIVATIVES + "roi/sub-001/cifti/atlas-wang_2015/sub-001_space-fsLR_den-170k_atlas-wang_2015_dlabel.nii",
     DERIVATIVES + "stimuli/annotations/0001_rv.mp4/behavior_sdt/behavior_sdt.yaml",
     DERIVATIVES + "stimuli/annotations/manifest/online_behavior.tsv",  # one row per clip
 ])
@@ -626,6 +637,21 @@ def test_published_heads_are_defaced(aot_config, clear_files):
             [points[re.search(r"sub-\d+", str(path))[0]] for path in paths])))
     assert shares.pop(control) > 0.1                          # positive control
     assert not {path: share for path, share in shares.items() if share > 0.05}
+
+
+@pytest.mark.cluster
+def test_roi_library_names_no_server_paths(aot_config, packaged):
+    """Its files are not in the open point `internal_paths`."""
+    root = aot_config.path("dataset")
+    entries = walk(root, packaged, stores=["roi"], subjects=[1])
+    texts = [e.path for e in entries if packaged.is_publishable(e.rule)
+             and e.path.endswith((".json", ".tsv", ".yaml", ".md", "_dlabel.nii"))]
+    assert len(texts) > 1000
+    path = re.compile(rb"[\"' =:]/(net|research|home|scratch|tmp|data)/")
+    assert path.search(b'"source": "/research/x"')                # positive control
+    chosen = texts[::50] + [p for p in texts if "/sub-" not in p and "/group/mni" not in p]
+    chosen += [p for p in texts if p.endswith("_dlabel.nii")]
+    assert not [p for p in chosen if path.search((root / p).read_bytes())]
 
 
 @pytest.mark.cluster

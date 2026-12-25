@@ -54,6 +54,12 @@ def test_sizes_of_the_study(rows):
     assert n_files["bids", "original field maps"] == 114 * 30
     assert n_files["bids", "sbref"] == 90 * 4 + 24 * 2
     assert n_files["videos", "clips"] == 2179 * 2
+    counted = {(r.store, r.kind, r.subject): sum(n for _, _, n in r.counted) for r in rows}
+    # 360 regions in one hemisphere each; the other atlases also have masks of both together
+    in_atlases = 3 * 25 + 2 * 360 + (17 + 16 + 18) + 3 * 35 + 3 * 75 + 3 * 35
+    assert counted["roi", "volume 2p0mm", 1] == 2 * (8 * in_atlases + 44)       # with a sidecar
+    assert counted["roi", "volume 2p0mm", 6] == 2 * (8 * in_atlases + 43)
+    assert n_files["roi", "CIFTI"] == 8 * 6 * 2
     session = {r.session: len(r.files) for r in rows
                if (r.store, r.kind, r.subject) == ("glmsingle", "session maps 2p0mm", 1)}
     assert session[1] == 34 and session["fLocDur"] == 32          # no noise ceilings there
@@ -69,6 +75,12 @@ def test_sizes_of_the_study(rows):
     "sub-007/ses-pRF1p6/func/sub-007_ses-pRF1p6_task-pRF_run-10_apertures.h5",
     "sub-006/mri/T2.mgz",
     "sub-006/stats/lh.aparc.stats",
+    "sub-006/cifti/atlas-fs_aparc_dk/sub-006_space-fsLR_den-170k_atlas-fs_aparc_dk_dlabel.nii",
+    "sub-006/mni_volume/atlas-fs_aseg/res-1p6mm/cons-labels/"
+    "sub-006_space-MNI152NLin6Asym_atlas-fs_aseg_res-1p6mm_cons-labels_dseg.nii.gz",
+    "group/fsaverage/atlas-wang_2015/group_space-fsaverage_atlas-wang_2015_hemi-L_mpm.annot",
+    "sub-006/qc/atlas-wang_2015_on-sub-006.png",
+    "index.tsv",
 ])
 def test_kinds_that_were_forgotten_once(rows, path):
     assert [r for r in rows if path in r.files]

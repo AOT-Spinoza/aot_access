@@ -41,7 +41,7 @@ from AOTaccess.brain import (
 )
 from AOTaccess.cifti_access import CiftiAccess
 from AOTaccess.config import Config
-from AOTaccess.errors import DataNotFoundError
+from AOTaccess.errors import DataNotFoundError, EmptyROIError
 from AOTaccess.eyetracking_access import EyetrackingAccess
 from AOTaccess.expdesign_access import ExpDesignAccess
 from AOTaccess.glmsingle_access import MODEL_ENTITY_MAP, GLMSingleAccess
@@ -318,7 +318,7 @@ class AOTSubject:
     # ROI selection
     # ------------------------------------------------------------------
     def get_available_rois(self):
-        """ROIs available for this subject in the ROI manifest."""
+        """ROIs of all atlases of which this subject has voxels or vertices."""
         return self.roi.rois(subject=self.sub)
 
     def get_roi_mask(self, query, atlas="wang_2015", cons=None, hemi=None):
@@ -336,33 +336,43 @@ class AOTSubject:
         takes the store's default for this atlas (see
         :meth:`~AOTaccess.roi_access.ROIAccess.mask_path`). ``hemi`` (``"L"``
         or ``"R"``) keeps one side; an ROI that exists on the other side only
-        is then left out.
+        is then left out. An ROI without voxels raises EmptyROIError, or in a
+        union is left out with a warning.
 
-        The default brain mask is cortex. A warning says so when it cuts away
-        most of the ROI, as it does for subcortical ones; build the subject
-        with ``default_mask="ncsnr"`` to keep those.
+        The default brain mask is cortex. When it cuts away most of the ROI, as
+        it does for subcortical ones, there is a warning, and a ValueError when
+        nothing is left; build the subject with ``default_mask="ncsnr"`` to keep
+        those.
         """
         names = self._resolve_roi_query(query, atlas)
-        out = None
+        out, empty = None, []
         for name in names:
             if hemi is not None:
                 on_disk = {h: self.roi.mask_path(self.sub, name, atlas, "T1w", self.resolution,
                                                  cons, h).exists() for h in "LR"}
                 if any(on_disk.values()) and not on_disk[normalize_hemi(hemi)]:
                     continue
-            m = self.roi.read_mask(
-                self.sub, name, atlas=atlas, space="T1w",
-                res=self.resolution, cons=cons, hemi=hemi,
-            )
+            try:
+                m = self.roi.read_mask(
+                    self.sub, name, atlas=atlas, space="T1w",
+                    res=self.resolution, cons=cons, hemi=hemi,
+                )
+            except EmptyROIError as exc:
+                empty.append(exc)
+                continue
             out = m if out is None else (out | m)
+        _report_empty(empty, found=out is not None)
         if out is None:
             raise DataNotFoundError(f"No ROIs matched query {query!r} (atlas={atlas!r}, hemi={hemi!r})")
         inside = out & self.get_brain_mask()
         if 2 * inside.sum() < out.sum():
-            warnings.warn(
+            message = (
                 f"Only {inside.sum()} of the {out.sum()} voxels of ROI {query!r} lie inside the "
                 f"brain mask {self.default_mask!r}. For subcortical ROIs use "
-                f"AOTSubject(..., default_mask='ncsnr').", stacklevel=2)
+                f"AOTSubject(..., default_mask='ncsnr').")
+            if not inside.any():
+                raise ValueError(f"Nothing selected. {message}")
+            warnings.warn(message, stacklevel=2)
         return inside
 
     # ------------------------------------------------------------------
@@ -380,7 +390,8 @@ class AOTSubject:
 
         Parameters:
             roi (str | list): ROI name(s) of ``atlas``, or ``"all"``; a list
-                gives the union.
+                gives the union. In every space these are the subject's own
+                labels.
             mask (bool array): Your own selection instead of ``roi``. T1w: a
                 3-D volume or one value per brain-mask voxel. Elsewhere: one
                 value per location that the call returns without it.
@@ -905,15 +916,12 @@ class AOTSubject:
     def _resolve_roi_query(self, query, atlas="wang_2015"):
         """Flatten an ROI query into a list of distinct ROI names.
 
-        ``"all"`` expands to the subject's ROIs **from the requested
-        atlas** only: the manifest pools ROI names across every atlas, so
-        an unfiltered expansion would ask for e.g. a Glasser label under
-        ``atlas='wang_2015'`` and fail on the first name.
+        ``"all"`` expands to the ROIs of the requested atlas that the
+        subject has.
         """
         if isinstance(query, str):
             if query == "all":
-                in_atlas = set(self.roi.atlas_rois(atlas))
-                return [r for r in self.get_available_rois() if r in in_atlas]
+                return self.roi.atlas_rois(atlas, subject=self.sub)
             return [query]
         if isinstance(query, (list, tuple, set)):
             seen, out = set(), []
@@ -961,7 +969,7 @@ class AOTSubject:
             if not names:
                 raise DataNotFoundError(f"No ROIs matched query {roi!r}")
             if space == "fsLR":
-                where &= self.roi.read_cifti_mask(names, self.grayordinates(), atlas=atlas)
+                where &= self.roi.read_cifti_mask(names, self.grayordinates(), atlas, self.sub)
             else:
                 where &= self._fsnative_roi(names, atlas, n)
         if mask is not None:
@@ -984,20 +992,29 @@ class AOTSubject:
         An ROI may exist in one hemisphere only (the Glasser and some Rosenke
         ones do), so a missing label is an error only when both are missing.
         """
-        out = [np.zeros(n, dtype=bool) for n in n_vertices]
+        out, empty = [np.zeros(n, dtype=bool) for n in n_vertices], []
         for name in names:
             paths = [self.roi.surface_label_path(self.sub, name, h, atlas=atlas) for h in "LR"]
             if not any(p.exists() for p in paths):
                 raise DataNotFoundError(f"ROI surface label not found in either hemisphere: {paths[0]}")
+            found = False
             for hemi, path, side in zip("LR", paths, out):
                 if not path.exists():
                     continue
-                label = np.asarray(self.roi.read_surface_label(self.sub, name, hemi, atlas=atlas))
+                try:
+                    label = np.asarray(self.roi.read_surface_label(self.sub, name, hemi, atlas=atlas))
+                except EmptyROIError as exc:
+                    problem = exc
+                    continue
+                found = True
                 if label.shape != side.shape:
                     raise ValueError(
                         f"{path} has {label.shape} vertices, the betas have {side.shape}"
                     )
                 side |= label > 0
+            if not found:
+                empty.append(problem)
+        _report_empty(empty, found=len(empty) < len(names))
         return np.concatenate(out)
 
     def _resolve_mask(self, roi, mask, atlas="wang_2015"):
@@ -1024,10 +1041,18 @@ class AOTSubject:
                 )
         if not out.any():
             raise ValueError(
-                f"Nothing selected inside the brain mask {self.default_mask!r} (roi={roi!r}). "
-                f"For subcortical ROIs use AOTSubject(..., default_mask='ncsnr')."
+                f"Nothing selected inside the brain mask {self.default_mask!r}. "
+                f"For subcortical voxels use AOTSubject(..., default_mask='ncsnr')."
             )
         return out
+
+
+def _report_empty(empty, found):
+    """Raise the first of these EmptyROIErrors, or only warn if other ROIs were found."""
+    if empty and not found:
+        raise empty[0]
+    if empty:
+        warnings.warn("Left out: " + "\n".join(map(str, empty)), stacklevel=3)
 
 
 def _to_gifti_image(values, hemi, names=None):

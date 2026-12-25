@@ -77,7 +77,7 @@ two directions have to stay independent in your analysis, start from
 
 | Keyword | Spaces | Meaning |
 |---|---|---|
-| `roi`, `atlas` | `T1w`, `fsnative` | one ROI, a list (their union) or `"all"`; see {doc}`rois_and_groupings` |
+| `roi`, `atlas` | all | one ROI, a list (their union) or `"all"`; see {doc}`rois_and_groupings` |
 | `hemi` | `fsnative`, `fsLR` | `"L"` or `"R"` |
 | `structure` | `fsLR` | `"cortex"`, `"subcortex"` or a name such as `"THALAMUS_LEFT"` |
 | `mask` | all | your own boolean selection, one value per location |
@@ -88,6 +88,7 @@ A keyword that does not fit the space raises a `ValueError`.
 ```python
 sub.get_betas(1, roi="V1v").shape                                   # (720, 544)
 sub.get_betas(1, space="fsnative", hemi="L", roi="V1v").shape       # (720, 1101)
+sub.get_betas(1, space="fsLR", hemi="L", roi="V1v").shape           # (720, 368)
 sub.get_betas(1, space="fsLR", structure="THALAMUS_LEFT").shape     # (720, 2515)
 
 space = sub.grayordinates()      # the locations of fsLR data
@@ -95,19 +96,24 @@ space.structures[:3]             # ['CORTEX_LEFT', 'CORTEX_RIGHT', 'ACCUMBENS_LE
 space.select("cortex", "L").sum()                                   # 54216
 ```
 
-```{note}
-`roi=` does not work in `fsLR` yet. The label files named `170k` in the ROI
-library hold the smaller 32k surfaces, and reading them raises a `ValueError`
-that names the file. It will work without a code change once they are exported on
-the 59k mesh.
-```
+In every space `roi` means the subject's own labels. So in `fsLR` too the columns
+of an ROI differ between subjects; for the same columns in everyone pass the group
+labels as a mask, as shown in {doc}`rois_and_groupings`.
+
+The mean response of an ROI hardly depends on the surface you choose. Over the
+trials of a session, `fsnative` and `fsLR` correlate with r = 0.998 (median over
+the ROIs of `wang_2015` and the eight subjects). It is lower in V1 and in ROIs of a
+few vertices, down to 0.92. The means are not equal, because a vertex does not stand
+for the same area of cortex in the two meshes. Weighting each location, in both
+spaces, by the area it stands for removes most of the difference.
 
 ## NaN means no data, zero is data
 
 A location without data is NaN in all trials of the session. In session 1 of
 sub-001 that is 112 of the voxels, 418 of the vertices and 921 of the
 grayordinates. A mean over trials is then NaN for that location and correct for
-the others. For a mean over locations use `np.nanmean`, or drop these columns:
+the others. For a mean over locations, such as an ROI, use `np.nanmean`, or drop
+these columns:
 
 ```python
 import numpy as np
@@ -116,6 +122,12 @@ betas = sub.get_betas(1, space="fsLR")
 has_data = np.isfinite(betas[0])
 (~has_data).sum()                # 921
 ```
+
+In `fsLR` about 860 to 2,400 cortical locations have no data, depending on the
+session. About 640 to 680 of them are in the Glasser ROIs of the hippocampus,
+`L_H_ROI` and `R_H_ROI`, which are almost completely NaN; use
+`structure="HIPPOCAMPUS_LEFT"` instead. In some sessions much of the temporal poles
+is missing too. In visual areas there are few or none.
 
 No brain mask is applied outside `T1w`. The `fsnative` vertices include the
 medial wall, whose values are not cortex; FreeSurfer's `label/?h.cortex.label`

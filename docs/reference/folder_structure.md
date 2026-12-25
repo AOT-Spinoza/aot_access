@@ -61,13 +61,18 @@ cifti/sub-XXX/{ses-fLocDur,ses-pRF}/func/                    # fsLR, all three l
 
 ```text
 MANIFEST.yaml                                   # declares everything below
+README.md, index.tsv, SHA256SUMS                # index.tsv: one row per data file
+dataset_description.json
 sub-XXX/
   fsnative/atlas-NAME/{labels,annot}/           # surface labels
   fsnative_volume/atlas-NAME/res-RES/cons-LEVEL/   # masks on the grid of the T1w betas
-  mni_volume/atlas-NAME/res-RES/cons-LEVEL/     # the same regions in MNI space
+  mni_volume/atlas-NAME/res-1p6mm/cons-LEVEL/   # the same regions in MNI152NLin6Asym
+  cifti/atlas-NAME/sub-XXX_space-fsLR_den-170k_atlas-NAME_dlabel.nii   # labels for the fsLR betas
+  qc/                                           # pictures for checking
 group/
   mni_volume/, fsaverage/                       # probability and majority maps
-  cifti/atlas-NAME/group_space-fsLR32k_atlas-NAME_dlabel.nii
+  cifti/atlas-NAME/group_space-fsLR{32k,170k}_atlas-NAME_dlabel.nii
+  qc/
 ```
 
 ## `derivatives/eyetracking/` — gaze in the main task
