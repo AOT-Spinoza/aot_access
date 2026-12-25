@@ -8,18 +8,19 @@ per-video gaze, which is the usual way to use the data:
     from AOTaccess.eyetracking_access import EyetrackingAccess
 
     eye = EyetrackingAccess()
-    gaze = eye.read_trial_gaze(sub=3, ses=4, run=3, trial=2)      # one trial
+    gaze = eye.read_trial_gaze(sub=3, ses=4, run=3, trial=0)      # one trial
     both = eye.read_video_gaze(sub=3, video=649, direction="fw")  # both viewings
 
-Trials are addressed by ``trial_nr``, the number in the raw ``events.tsv``, which
-runs from 2 to 85 within a run. ``AOTSubject.trial_table()`` has it as a column
-of the same name. The column ``trial``, in that table and in ``trials.tsv``, is a
-different thing: the position of the movie within the run, 0 to 83, so
-``trial = trial_nr - 2``. Passing it by mistake returns the gaze of another trial
-without an error:
+Trials are addressed by ``trial``, the position of the event within the run, blanks
+included, 0 to 83. It is the column of that name in ``AOTSubject.trial_table()``
+and in ``trials.tsv``:
 
     for row in subject.trial_info(ses=4, run=3).itertuples():
-        gaze = eye.read_trial_gaze(3, 4, 3, trial=row.trial_nr)   # not row.trial
+        gaze = eye.read_trial_gaze(3, 4, 3, trial=row.trial)
+
+The number in the raw ``events.tsv`` is another one: ``trial_nr`` runs from 2 to
+85, so ``trial_nr = trial + 2``. Pass ``by="trial_nr"`` with it. Without that the
+gaze of another trial is returned, and only 84 and 85 raise an error.
 
 959 of the 960 main runs are covered. The recording of sub-006 ses-09 run-02
 exists, but its clock did not match the experiment's and it was left out. 938
@@ -195,13 +196,13 @@ class EyetrackingAccess:
     # trial- and video-level convenience
     # ------------------------------------------------------------------
     def read_trial_gaze(self, sub, ses, run, trial, phase="movie", *, pad=(0.0, 0.0),
-                        units="deg", columns=None, apply_filters=False, task="AOT"):
+                        units="deg", columns=None, apply_filters=False, task="AOT",
+                        by="trial"):
         """Gaze samples of one trial, relative to the requested phase onset.
 
         Parameters:
-            trial (int): ``trial_nr`` as in ``events.tsv``, 2 to 85; the column
-                of that name in ``AOTSubject.trial_table()`` and in the trial
-                index. Not their ``trial`` column, which counts from 0.
+            trial (int): the 0-based movie-event index, i.e. the ``trial`` column of
+                :meth:`~AOTaccess.subject.AOTSubject.trial_table` and of ``trials.tsv``.
             phase (str): ``"movie"`` (default), ``"fix_pre"`` or ``"fix_post"``.
             pad (tuple): extra seconds to include before and after the phase.
             units (str): ``"deg"`` (default), ``"px"`` or ``"video"``.
@@ -210,6 +211,9 @@ class EyetrackingAccess:
             apply_filters (bool): also apply the published gaze filters
                 (100 ms blink padding and 1000 deg/s velocity) to ``valid``. The
                 same samples are dropped whatever ``units`` is.
+            by (str): ``"trial"`` (default), or ``"trial_nr"`` if ``trial`` is the
+                raw ``trial_nr`` of ``events.tsv`` (it starts at 2: the first two
+                trials are the instruction and dummy-waiter trials).
 
         Blank trials have a movie phase too: 2.5 s in which no movie was drawn.
 
@@ -220,13 +224,16 @@ class EyetrackingAccess:
             raise ValueError(f"phase must be one of {sorted(PHASES)}")
         if units not in UNITS:
             raise ValueError(f"units must be one of {sorted(UNITS)}")
+        if by not in ("trial", "trial_nr"):
+            raise ValueError("by must be 'trial' (0-based movie-event index) or 'trial_nr'")
         trials = self.trials(sub, ses, run)
-        match = trials[trials["trial_nr"] == int(trial)]
+        match = trials[trials[by] == float(trial)]     # so 2.5 is no trial, and 2.0 is
         if match.empty:
             raise DataNotFoundError(
-                f"No trial {trial} in sub={sub} ses={ses} run={run}; "
-                f"trials present: {int(trials.trial_nr.min())}-{int(trials.trial_nr.max())}")
+                f"No trial {trial} (by {by}) in sub={sub} ses={ses} run={run}; "
+                f"{by} present: {int(trials[by].min())}-{int(trials[by].max())}")
         row = match.iloc[0]
+        trial_nr = int(row["trial_nr"])
         onset = float(row.get(f"onset_{phase}_el", float("nan")))
         x_name, y_name = UNITS[units]
         names = ["t_el", "trial_nr", "phase", "pupil_interp", "valid", "blink", "saccade",
@@ -239,12 +246,13 @@ class EyetrackingAccess:
         # Take every sample of the trial, then window around the requested phase
         # onset: without padding this selects the phase itself, with padding it
         # also reaches into the neighbouring fixation period.
-        inside = samples["trial_nr"] == int(trial)
+        inside = samples["trial_nr"] == trial_nr
         if not inside.any():
             raise DataNotFoundError(
                 f"No eye-tracking samples for trial {trial} in sub={sub} ses={ses} run={run}")
         if not np.isfinite(onset):
-            # The onset of this phase was not logged; anchor on the trial start instead.
+            # No onset for this phase (e.g. a missing phase message): anchor on the
+            # trial start and return the whole trial rather than nothing.
             onset = float(row["onset_fix_pre_el"])
             window = np.ones(int(inside.sum()), dtype=bool)
         else:
@@ -272,7 +280,7 @@ class EyetrackingAccess:
         clips of the sub-006 run without eye tracking: 68 have one DataFrame,
         which can be ``rep`` 1, and 2 have none and raise DataNotFoundError.
         Each DataFrame says which showing it is in ``.attrs``: ``ses``, ``run``,
-        ``trial_nr`` and ``rep``.
+        ``trial``, ``trial_nr`` and ``rep``.
         """
         index = self.read_trial_index()
         rows = index[(index["sub"] == _number(sub)) & (index["video"] == int(video))
@@ -282,9 +290,10 @@ class EyetrackingAccess:
                 f"sub={sub} has no eye-tracking trial for video {video} / {direction}")
         out = []
         for row in rows.sort_values("rep").itertuples(index=False):
-            gaze = self.read_trial_gaze(sub, int(row.ses), int(row.run), int(row.trial_nr), **kwargs)
-            gaze.attrs.update(ses=int(row.ses), run=int(row.run), trial_nr=int(row.trial_nr),
-                              rep=int(row.rep))
+            gaze = self.read_trial_gaze(sub, int(row.ses), int(row.run), int(row.trial),
+                                        by="trial", **kwargs)
+            gaze.attrs.update(ses=int(row.ses), run=int(row.run), trial=int(row.trial),
+                              trial_nr=int(row.trial_nr), rep=int(row.rep))
             out.append(gaze)
         return out
 

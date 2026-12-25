@@ -24,6 +24,13 @@ sub.to_cifti(cifti.mean(axis=0), "mean.dscalar.nii")      # results back to a fi
 
 Row *i* of the betas is the trial with `beta_index == i` in its session.
 
+```python
+# gaze, in degrees from the fixation mark and seconds from the start of the movie
+gaze = sub.get_trial_gaze(ses=4, run=3, trial=0)   # `trial` of trial_table()
+viewings = sub.get_video_gaze(547, "rv")           # one table per viewing
+frames = sub.get_video_gaze_array(547, "rv")       # 2 viewings x 60 frames x 2
+```
+
 Also in the package: ROIs, localizers (categories, durations, pRF), gaze and
 memory per trial (`sub.trial_data()`), 3T and 7T anatomy, FreeSurfer surfaces, and
 features of the videos.

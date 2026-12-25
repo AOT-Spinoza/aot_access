@@ -600,12 +600,16 @@ class AOTSubject:
     def get_trial_gaze(self, ses, run, trial, phase="movie", **kwargs):
         """Gaze samples of one trial for this subject.
 
-        ``trial`` is the ``trial_nr`` of ``events.tsv`` (also the ``trial_nr``
-        column of :meth:`trial_table`). Returns a DataFrame with ``t`` in seconds
-        from the phase onset plus the requested gaze columns; see
+        ``trial`` is the 0-based movie-event index — the ``trial`` column of
+        :meth:`trial_table`, so the ``trial`` of a row can be passed straight
+        in. Pass ``by="trial_nr"`` for the raw ``events.tsv`` trial number
+        (which starts at 2). Returns a DataFrame with ``t`` in seconds from the
+        phase onset plus the requested gaze columns; see
         :class:`AOTaccess.eyetracking_access.EyetrackingAccess.read_trial_gaze`.
 
         Blank trials have a movie phase too: 2.5 s in which no movie was drawn.
+        If a trial has no onset for the requested phase, the whole trial is
+        returned, with ``t`` counted from its start.
         """
         return self.eyetracking.read_trial_gaze(self.sub, ses, run, trial, phase=phase, **kwargs)
 
@@ -640,11 +644,12 @@ class AOTSubject:
         """A DataFrame of every trial across this subject's main-task data.
 
         Columns: ``ses``, ``run``, ``trial`` (within-run index of the
-        ``movie`` event), ``video`` (int) / ``direction`` (``"fw"``/``"rv"``)
+        ``movie`` event, from 0, which is what :meth:`get_trial_gaze` takes),
+        ``video`` (int) / ``direction`` (``"fw"``/``"rv"``)
         / ``rep`` (0 or 1, repetition index in the per-video file) for stim
         trials, all missing for blank trials, plus ``is_blank``,
-        ``trial_nr`` (int; the trial's number in ``events.tsv``, which is what
-        :meth:`get_trial_gaze` takes) and ``beta_index``.
+        ``trial_nr`` (int; the trial's number in ``events.tsv``, from 2) and
+        ``beta_index``.
 
         ``beta_index`` is the trial's row in :meth:`get_betas` for its session,
         in any space: the running count of non-blank movies, 0 to 719, missing

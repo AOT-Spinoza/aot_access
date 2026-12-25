@@ -217,7 +217,13 @@ class AOTAccess:
     def read_eye_tracking_trial(
         self, sub: int, ses: int, run: int, trial: int, phase: str = "movie", **kwargs
     ):
-        """Gaze samples of one trial (see :class:`EyetrackingAccess`)."""
+        """Gaze samples of one trial.
+
+        ``trial`` is the 0-based movie-event index (``trial`` in
+        :meth:`~AOTaccess.subject.AOTSubject.trial_table`); pass
+        ``by="trial_nr"`` for the raw ``events.tsv`` trial number. See
+        :class:`~AOTaccess.eyetracking_access.EyetrackingAccess`.
+        """
         return self.eyetracking_access.read_trial_gaze(
             sub, ses, run, trial, phase=phase, **kwargs
         )

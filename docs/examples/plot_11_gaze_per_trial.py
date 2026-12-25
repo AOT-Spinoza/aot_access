@@ -19,17 +19,16 @@ from AOTaccess.aot_access import AOTAccess
 ###############################################################################
 # One subject, one trial
 # ---------------------------------------------------------------------------
-# ``trial`` is the ``trial_nr`` of the raw ``events.tsv``, also the ``trial_nr``
-# column of ``AOTSubject.trial_table``. It counts from 2. (The column named
-# ``trial`` counts the events of a run from 0; do not use it here.)
-# ``phase="movie"`` returns the 2.5 s of clip presentation; ``phase="fix_pre"``
-# returns the fixation period before it. Positions are in degrees from the
-# fixation mark, y upwards.
+# ``trial`` is the 0-based movie-event index, the ``trial`` column of
+# ``AOTSubject.trial_table``; pass ``by="trial_nr"`` for the raw ``events.tsv``
+# number. ``phase="movie"`` returns the 2.5 s of clip presentation;
+# ``phase="fix_pre"`` returns the fixation period before it. Positions are in
+# degrees from the fixation mark, y upwards.
 
 access = AOTAccess()
 subject = access.subject(3)
 
-gaze = subject.get_trial_gaze(ses=4, run=3, trial=2, phase="movie")
+gaze = subject.get_trial_gaze(ses=4, run=3, trial=0, phase="movie")
 print(gaze.head())
 print(f"{len(gaze)} samples, {gaze.t.min():.2f}-{gaze.t.max():.2f} s")
 
@@ -45,7 +44,7 @@ betas = subject.get_video_betas(video=649, direction="fw", roi="V1v")
 for v in viewings:
     where = v.attrs
     print(f"viewing {where['rep']}: ses {where['ses']}, run {where['run']}, "
-          f"trial_nr {where['trial_nr']}, {len(v)} samples, "
+          f"trial {where['trial']}, {len(v)} samples, "
           f"mean V1v response {betas[where['rep']].mean():.2f}")
 
 ###############################################################################

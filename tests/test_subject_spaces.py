@@ -625,13 +625,13 @@ def test_real_viewings_share_one_session(aot_config, subject):
 
 
 @pytest.mark.cluster
-def test_real_trial_nr_is_the_one_eye_tracking_uses(aot_config):
+def test_real_trials_are_numbered_as_in_the_gaze_index(aot_config):
     sub = AOTSubject(6, config=aot_config)
     if not sub.has_eye_tracking():
         pytest.skip("no eye tracking for this subject")
     index = sub.eyetracking.read_trial_index()
     index = index[index["sub"] == 6]
-    both = sub.trial_table().merge(index, on=["ses", "run", "trial_nr"], suffixes=("", "_eye"))
+    both = sub.trial_table().merge(index, on=["ses", "run", "trial", "trial_nr"], suffixes=("", "_eye"))
     assert len(both) == len(index)
     shown = both[~both.is_blank]
     assert (shown.video == shown.video_eye).all() and (shown.direction == shown.direction_eye).all()

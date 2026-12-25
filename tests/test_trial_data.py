@@ -202,7 +202,7 @@ def test_real_values_equal_what_the_single_readers_return(aot_config):
     stimuli = StimuliInfoAccess(config=aot_config)
     answers = MemoryScoreAccess(config=aot_config).read_memory_trials(3, 4).set_index("video")
     for row in rows.itertuples():
-        gaze = subject.get_trial_gaze(4, 3, row.trial_nr)
+        gaze = subject.get_trial_gaze(4, 3, row.trial)
         assert len(gaze) == row.gaze_n_samples
         assert gaze.valid.mean() == pytest.approx(row.gaze_valid_frac, abs=1e-4)
         assert gaze.x[gaze.valid == 1].median() == pytest.approx(row.gaze_median_x_deg, abs=1e-4)

@@ -43,8 +43,9 @@ of the package is imported instead. Library code supports Python 3.9.
 ## Facts that are easy to get wrong
 
 - **Rows.** Betas have 720 rows per session, blanks have none. `beta_index` in the trial table
-  is the row, in every space. `trial` counts events of a run from 0; `trial_nr` is the number in
-  `events.tsv` and in the gaze data (2 to 85).
+  is the row, in every space. `trial` counts events of a run from 0 and is what the gaze
+  readers take; `trial_nr` is the number in `events.tsv` and in the gaze samples (2 to 85) and
+  needs `by="trial_nr"`.
 - **Repetitions.** All four viewings of a video are in one session: twice `fw`, twice `rv`.
 - **Units.** `get_betas` gives percent signal change; `get_run_betas` and `get_video_betas` are
   z-scored by default, over both directions together. So the mean of all `fw` trials is minus

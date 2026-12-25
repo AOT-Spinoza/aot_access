@@ -84,11 +84,11 @@ table.head(3)
 | Column | Meaning |
 |---|---|
 | `ses`, `run` | session and run |
-| `trial` | place among the 84 events of the run, from 0 |
+| `trial` | place among the 84 events of the run, from 0; `get_trial_gaze` takes this number |
 | `video`, `direction` | what was shown; missing for blanks |
 | `rep` | first (0) or second (1) viewing of this video in this direction |
 | `is_blank` | 12 of the 84 events of a run show no video |
-| `trial_nr` | the trial number in `events.tsv` and in the gaze data, 2 to 85 |
+| `trial_nr` | the trial number in `events.tsv` and in the gaze samples, 2 to 85; for `get_trial_gaze` add `by="trial_nr"` |
 | `beta_index` | row in the betas of the session; missing for blanks |
 
 You get a copy, so adding columns is safe.

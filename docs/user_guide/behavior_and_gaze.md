@@ -92,7 +92,7 @@ screen.
 The table holds summaries. The samples are read per trial or per video:
 
 ```python
-gaze = sub.get_trial_gaze(ses=1, run=1, trial=2)     # trial is trial_nr, 2 to 85
+gaze = sub.get_trial_gaze(ses=1, run=1, trial=0)     # the column `trial`, 0 to 83
 gaze.shape                                           # (2499, 8)
 gaze.columns.tolist()
 # ['t', 'x', 'y', 'pupil_interp', 'valid', 'blink', 'saccade', 'frame']
@@ -102,9 +102,10 @@ frames.shape                                         # (2, 60, 2): viewing, fram
 ```
 
 ```{warning}
-Pass `trial_nr`, not `trial`. The column `trial` counts the movies of a run from
-0, `trial_nr` is the number in `events.tsv`, and they differ by two. The wrong one
-returns the gaze of another trial without an error.
+The trial table has two numbers. `trial` counts the 84 events of a run from 0,
+blanks included, and is the one to pass. `trial_nr` is the number in `events.tsv`,
+two higher; with it, add `by="trial_nr"`. Without that you get the gaze of another
+trial, usually without an error.
 ```
 
 **The origin is the fixation mark, not the centre of the screen.** The movie was

@@ -20,6 +20,10 @@ There has been no numbered release yet. The newest changes come first.
 - `trial_table()` has the columns `trial_nr` and `beta_index`.
 - {meth}`~AOTaccess.subject.AOTSubject.trial_data`: gaze, memory task and online
   ratings per trial. See {doc}`../user_guide/behavior_and_gaze`.
+- {class}`~AOTaccess.eyetracking_access.EyetrackingAccess` reads the 1000 Hz gaze
+  of 959 main-task runs per trial, per video and per video frame, in degrees from
+  the fixation mark, pixels or positions within the clip. `read_qc()` says which
+  runs passed the quality control. See {doc}`../user_guide/behavior_and_gaze`.
 - Readers for the memory task in the scanner:
   {meth}`~AOTaccess.memoryscore_access.MemoryScoreAccess.read_memory_trials` and
   others.
@@ -42,6 +46,11 @@ There has been no numbered release yet. The newest changes come first.
 
 ### Changed, may affect your results
 
+- `read_trial_gaze`, `get_trial_gaze` and `read_eye_tracking_trial` take the column
+  `trial` of `trial_table()`, which counts from 0. They took `trial_nr`, the number
+  in `events.tsv`, which counts from 2. **An old call returns the gaze of two trials
+  later without an error**, except for the last two trials of a run, which raise
+  one. Pass `trial`, or add `by="trial_nr"`.
 - `PrfAccess.read_srf_amplitude` and `read_srf_size` use the `norm` model by
   default, like the other named readers. They used `dog`.
 - `get_video_gaze_array` always returns `(2, frames, 2)`. Row *i* is viewing *i*,
