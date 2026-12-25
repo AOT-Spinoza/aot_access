@@ -133,6 +133,23 @@ No brain mask is applied outside `T1w`. The `fsnative` vertices include the
 medial wall, whose values are not cortex; FreeSurfer's `label/?h.cortex.label`
 tells the two apart. In `fsLR` the medial wall is left out.
 
+## Extreme values
+
+Percent signal change divides by the mean signal. Where there is almost none, as
+next to air, a single trial can reach thousands of percent. Every session has such
+locations: typically 40 of the 280,000 cortical vertices in `fsnative`, and in
+`fsLR` 9 in cortex and 40 in subcortex, but in a few sessions up to 1,200. The ROIs
+of `wang_2015` hardly have any. Elsewhere one of them can dominate the mean of an
+ROI, most often in the temporal poles and orbitofrontal cortex. They stand out by
+their spread over trials, which is about 1 for most locations:
+
+```python
+v1 = sub.get_betas(5, space="fsnative", roi="L_V1_ROI", atlas="glasser_2016")
+spread = v1.std(axis=0)
+(spread > 20).sum()              # 14
+clean = v1[:, spread < 20]       # also drops locations without data
+```
+
 ## Writing results back
 
 Pass the same selection to the writer as to the reader:
