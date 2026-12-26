@@ -52,7 +52,7 @@ between participants.
 :class: warning
 One of the two units with which the scanner recorded (`unit496`) writes every heartbeat
 about 0.25 s later than the other (`unit500`), a fifth to a third of a heart cycle.
-Participants 1, 2, 4, 5 and 7 have sessions with both. `cardiac_phase` and
+Most participants have sessions with both. `cardiac_phase` and
 `get_cardiac_phase` take this out. With `aligned=False` they give the phase as logged,
 like the column `cardiac_phase_rad`; never pool that over the two units. The column
 `pulse_unit` of both tables names the unit. The times in `read_beats` are as logged. The
