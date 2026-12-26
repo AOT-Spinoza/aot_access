@@ -43,6 +43,7 @@ _RELATIVE_LAYOUT = {
     "freesurfer": "derivatives/freesurfer_AOT",
     "pycortex": "derivatives/pycortex",
     "eyetracking": "derivatives/eyetracking",
+    "physio": "derivatives/physio",
 }
 
 # Anatomy roots tried in order when settings.yml names none — dual-cluster

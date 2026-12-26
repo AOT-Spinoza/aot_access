@@ -45,6 +45,10 @@ the dataset in another place.
 | {meth}`~AOTaccess.subject.AOTSubject.grayordinates` | the locations of `fsLR` data |
 | **Gaze** | |
 | {meth}`~AOTaccess.subject.AOTSubject.get_trial_gaze`, {meth}`~AOTaccess.subject.AOTSubject.get_video_gaze`, {meth}`~AOTaccess.subject.AOTSubject.get_video_gaze_array` | samples of a trial, of a video, or per video frame |
+| **Heart and breathing**, see {doc}`physio` | |
+| {meth}`~AOTaccess.subject.AOTSubject.get_cardiac_phase` | place in the heart cycle at the start of each trial, or at any time |
+| {meth}`~AOTaccess.subject.AOTSubject.get_trial_physio` | pulse, belt and heartbeats around a trial |
+| {meth}`~AOTaccess.subject.AOTSubject.get_nuisance_regressors` | regressors for the BOLD images of a run |
 | **Writing files** | |
 | {meth}`~AOTaccess.subject.AOTSubject.to_nifti`, {meth}`~AOTaccess.subject.AOTSubject.to_gifti`, {meth}`~AOTaccess.subject.AOTSubject.to_cifti` | images of your results |
 

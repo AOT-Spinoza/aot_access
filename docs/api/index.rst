@@ -58,6 +58,7 @@ Trials, behaviour and stimuli
    trial_data
    expdesign_access
    eyetracking_access
+   physio_access
    memoryscore_access
    stimulus_info_access
    explog_access

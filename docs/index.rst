@@ -65,6 +65,7 @@ behaviour and gaze, and writes your results back to image files.
    user_guide/brain_mask_and_flat_voxels
    user_guide/rois_and_groupings
    user_guide/behavior_and_gaze
+   user_guide/physio
    user_guide/localizers
    user_guide/freesurfer
    user_guide/anatomy_7t

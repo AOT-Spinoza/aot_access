@@ -24,6 +24,11 @@ There has been no numbered release yet. The newest changes come first.
   of 959 main-task runs per trial, per video and per video frame, in degrees from
   the fixation mark, pixels or positions within the clip. `read_qc()` says which
   runs passed the quality control. See {doc}`../user_guide/behavior_and_gaze`.
+- **Heart rate and breathing.** {class}`~AOTaccess.physio_access.PhysioAccess` reads
+  the finger pulse and the breathing belt of 1071 runs, every heartbeat and breath,
+  and measures per trial. It gives the phase in the heart cycle and in the breath at
+  any time, heart rate variability, and nuisance regressors for the BOLD images. See
+  {doc}`../user_guide/physio`.
 - Readers for the memory task in the scanner:
   {meth}`~AOTaccess.memoryscore_access.MemoryScoreAccess.read_memory_trials` and
   others.

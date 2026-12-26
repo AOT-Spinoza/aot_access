@@ -41,6 +41,7 @@ A copy need not be complete. What it lacks raises
 | `localizers` | `derivatives/localizers` | category, duration and pRF mapping |
 | `roi` | `derivatives/roi` | ROI library |
 | `eyetracking` | `derivatives/eyetracking` | gaze per trial |
+| `physio` | `derivatives/physio` | pulse and breathing during the scans |
 | `anatomy`, `anatomy_7t` | `derivatives/anat-3T`, `derivatives/anat-7T` | anatomical images |
 | `transforms` | `derivatives/transforms` | registrations |
 | `freesurfer` | `derivatives/freesurfer_AOT` | FreeSurfer reconstructions |

@@ -127,12 +127,21 @@ WITHOUT_HYPOINTENSITIES = (3, 4, 5, 6, 8)
 KnownGap = namedtuple("KnownGap", ["store", "kind", "subject", "session", "files", "reason"])
 
 _NO_PHYSIOLOGY = "no physiology log in BIDS for this scan session"
+_SECOND_SCAN = "the run was scanned twice; this file of the second scan is not in BIDS"
+_NOT_RECORDED = "pulse and breathing were not recorded in this session"
 
 KNOWN_GAPS = (
     KnownGap("eyetracking", "runs", 6, 9, "*_run-02_*",
              "never converted; its recording is in BIDS (cause unknown)"),
+    KnownGap("physio", "runs", 3, 6, "*", _NOT_RECORDED),
+    KnownGap("physio", "runs", 6, 7, "*_run-0?_*", "recorded for run 10 only"),
+    KnownGap("physio", "runs", 7, 11, "*", _NOT_RECORDED),
+    KnownGap("physio", "runs", 8, 2, "*", _NOT_RECORDED),
+    KnownGap("physio", "localizer runs", 3, "fLocDur", "*", _NOT_RECORDED),
     KnownGap("bids", "eyetracking", 3, "pRF", "*_eyetrack.edf", "in BIDS for runs 01 and 02 only"),
     KnownGap("bids", "eyetracking", 3, "pRF1p6", "*_eyetrack.edf", "in BIDS for runs 01 and 02 only"),
+    KnownGap("bids", "design", 4, 1, "*_run-0[12]_log.txt", _SECOND_SCAN),
+    KnownGap("bids", "design", 4, 1, "*_run-0[12]_frames.pdf", _SECOND_SCAN),
     KnownGap("bids", "sbref", 1, 1, "*", "not in BIDS"),
     KnownGap("bids", "memory task eyetracking", 1, 1, "*", "not in BIDS"),
     KnownGap("bids", "physiology*", 3, 6, "*", _NO_PHYSIOLOGY),
@@ -186,7 +195,7 @@ KNOWN_ENTRIES = {
     ("dataset", "bids"): "aot bidsfilter.json bidsfilter_nonnordic.json",
     ("dataset", "derivatives"):
         "DLoutputs QA_display anat-3T anat-7T aot_prep atlases eyetracking freesurfer_AOT "
-        "glmsingle localizers logs mriqc pycortex roi stimuli transforms",
+        "glmsingle localizers logs mriqc physio pycortex roi scan_logs stimuli transforms",
     ("dataset", "derivatives/stimuli"):
         "HCPmovies annotations cut derived fLOC_vid floc_vid_final other_expt_images pictures "
         "raw rescaled_final rescaled_final_explodes textures",
@@ -218,6 +227,8 @@ KNOWN_ENTRIES = {
     ("localizers", ""): "prf floc time cifti prf_bu",
     ("eyetracking", ""): f"{_COHORT} README.md dataset_description.json manifest.yaml "
                          "trials.tsv qc_runs.tsv",
+    ("physio", ""): f"{_COHORT} README.md dataset_description.json sha256.txt trials.tsv trials.json "
+                    "qc_runs.tsv qc_runs.json desc-beats_physio.json desc-breaths_physio.json",
     ("video_annotations", ""): "manifest ????_fw.mp4 ????_rv.mp4",
     ("video_annotations", "manifest"):
         "DATASET_VERSIONS.yaml DEPRECATED.md online_behavior.tsv behavior_sdt.tsv behavior_sdt.yml "
@@ -576,6 +587,21 @@ def _eyetracking():
             x=("samples_eyetrack.h5", "events_eyetrack.tsv", "trials_eyetrack.tsv", "qc_eyetrack.json")))
 
 
+def _physio():
+    yield Expected("physio", "tables", files=(
+        "trials.tsv", "trials.json", "qc_runs.tsv", "qc_runs.json",
+        "desc-beats_physio.json", "desc-breaths_physio.json"))
+    sessions = [("runs", ses, (("AOT", RUNS),)) for ses in SESSIONS] + [
+        ("localizer runs", "pRF", (("pRF", RUNS),)),
+        ("localizer runs", "fLocDur", (("fLoc", LOCALIZER_RUNS), ("Dur", LOCALIZER_RUNS)))]
+    for s, (kind, ses, tasks) in product(SUBJECTS, sessions):
+        name = f"sub-{fmt_sub(s)}_ses-{fmt_ses(ses)}"
+        yield Expected("physio", kind, s, ses, tuple(f for task, runs in tasks for f in _fill(
+            f"sub-{fmt_sub(s)}/ses-{fmt_ses(ses)}/{name}_task-{task}_run-{{run}}_{{x}}", run=runs,
+            x=("recording-pulsebelt_physio.tsv.gz", "recording-pulsebelt_physio.json",
+               "desc-beats_physio.tsv", "desc-breaths_physio.tsv"))))
+
+
 def _stimuli():
     clips = _fill("{v}_{d}", v=VIDEOS, d=("fw", "rv"))
     forward = _fill("{v}_fw", v=VIDEOS)
@@ -614,7 +640,7 @@ def expected():
     """All :class:`Expected` rows. Does not look at the disk."""
     rows = []
     for part in (_bids, _preproced, _transforms, _glmsingle, _localizers, _anatomy, _roi,
-                 _eyetracking, _stimuli):
+                 _eyetracking, _physio, _stimuli):
         rows.extend(part())
     return rows
 

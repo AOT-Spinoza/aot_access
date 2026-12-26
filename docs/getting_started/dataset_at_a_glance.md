@@ -25,6 +25,7 @@ online. See {doc}`../user_guide/behavior_and_gaze`.
 - BOLD responses at 7T, as single-trial betas in three spaces:
   {doc}`../user_guide/betas`
 - gaze and pupil in the main task: {doc}`../user_guide/behavior_and_gaze`
+- pulse and breathing during the scans: {doc}`../user_guide/physio`
 - pRF mapping (`ses-pRF`), and a category localizer together with an
   event-duration mapper (`ses-fLocDur`): {doc}`../user_guide/localizers`
 - anatomy at 3T and quantitative anatomy at 7T: {doc}`../user_guide/anatomy_7t`

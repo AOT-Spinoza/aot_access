@@ -49,6 +49,8 @@ def test_sizes_of_the_study(rows):
         n_files[r.store, r.kind] = n_files.get((r.store, r.kind), 0) + len(r.files)
     assert n_files["glmsingle", "design"] == 960
     assert n_files["eyetracking", "runs"] == 960 * 4
+    assert n_files["physio", "runs"] == 960 * 4
+    assert n_files["physio", "localizer runs"] == 160 * 4
     assert n_files["bids", "BOLD"] == (960 + 80 + 20) * 5 * 2      # 20 runs of ses-pRF1p6
     # 8 subjects with 14 sessions and two second pRF sessions; 24 early ones without a direction
     assert n_files["bids", "original field maps"] == 114 * 30

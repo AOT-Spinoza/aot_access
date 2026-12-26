@@ -31,6 +31,12 @@ viewings = sub.get_video_gaze(547, "rv")           # one table per viewing
 frames = sub.get_video_gaze_array(547, "rv")       # 2 viewings x 60 frames x 2
 ```
 
+```python
+# heart and breathing; NaN where the pulse or the belt cannot be trusted
+phase = sub.get_cardiac_phase(ses=7, run=2)                    # rad at the start of each trial
+noise = sub.get_nuisance_regressors(ses=7, run=2, gaps="mark") # one row per 0.9 s image
+```
+
 Also in the package: ROIs, localizers (categories, durations, pRF), gaze and
 memory per trial (`sub.trial_data()`), 3T and 7T anatomy, FreeSurfer surfaces, and
 features of the videos.

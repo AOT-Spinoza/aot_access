@@ -85,6 +85,16 @@ sub-XXX/ses-NN/
   sub-XXX_ses-NN_task-AOT_run-NN_desc-qc_eyetrack.json
 ```
 
+## `derivatives/physio/` — heart rate and breathing
+
+```text
+trials.tsv, qc_runs.tsv, README.md              # each table with a .json that explains its columns
+desc-{beats,breaths}_physio.json                # the columns of the lists below
+sub-XXX/ses-{NN,pRF,fLocDur}/
+  sub-XXX_ses-SES_task-TASK_run-NN_recording-pulsebelt_physio.{tsv.gz,json}
+  sub-XXX_ses-SES_task-TASK_run-NN_desc-{beats,breaths}_physio.tsv
+```
+
 ## `derivatives/stimuli/` — videos and what is known about them
 
 ```text

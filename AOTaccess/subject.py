@@ -47,6 +47,7 @@ from AOTaccess.expdesign_access import ExpDesignAccess
 from AOTaccess.glmsingle_access import MODEL_ENTITY_MAP, GLMSingleAccess
 from AOTaccess.grayordinates import as_mask, normalize_hemi
 from AOTaccess.naming import fmt_run, fmt_ses
+from AOTaccess.physio_access import PhysioAccess
 from AOTaccess.preproced_access import PreprocedAccess
 from AOTaccess.roi_access import ROIAccess
 from AOTaccess.surface_beta_access import SurfaceBetaAccess
@@ -130,6 +131,7 @@ class AOTSubject:
         self.eyetracking = EyetrackingAccess(config=self.config)
         self.surface = SurfaceBetaAccess(config=self.config)
         self.cifti = CiftiAccess(config=self.config)
+        self.physio = PhysioAccess(config=self.config)
         # Lazy caches.
         self._brain_mask = None
         self._affine = None
@@ -647,6 +649,52 @@ class AOTSubject:
     def has_eye_tracking(self):
         """``True`` if the eye-tracking derivative covers this subject."""
         return self.eyetracking.available() and bool(self.eyetracking.sessions(self.sub))
+
+    # ------------------------------------------------------------------
+    # heart and breathing
+    # ------------------------------------------------------------------
+    def get_trial_physio(self, ses, run, trial, **kwargs):
+        """Pulse, breathing belt and heartbeats around one video.
+
+        ``trial`` is the ``trial`` column of :meth:`trial_table`, as in
+        :meth:`get_trial_gaze`. Returns ``(recording, beats)``, two DataFrames whose
+        ``t`` is in seconds from the start of the video; see
+        :meth:`AOTaccess.physio_access.PhysioAccess.read_trial_physio`.
+        """
+        return self.physio.read_trial_physio(self.sub, ses, run, trial, **kwargs)
+
+    def get_cardiac_phase(self, ses, run, times=None, *, aligned=True, **kwargs):
+        """Where in the heart cycle the videos of one run start, or any other times lie.
+
+        Without ``times``: one value per trial, blank trials included, in the order of
+        ``trial_info(ses, run)``. With ``times``: the phase at those times in ``t_scan``
+        (seconds from the first volume), also in a localizer run. In rad, 0 at the
+        steepest rise of the pulse at the finger; NaN where the beats around the moment
+        are not good.
+
+        ``aligned`` takes out the 0.25 s by which one of the two recording units is
+        late, so that all sessions of the subject can be used together. ``False`` gives
+        the phase as logged; never pool that over the units.
+        """
+        if times is None:
+            name = "cardiac_phase_aligned_rad" if aligned else "cardiac_phase_rad"
+            trials = self.physio.trials(self.sub, ses, run)
+            return trials[name].to_numpy(dtype=float)
+        return self.physio.cardiac_phase(
+            self.sub, ses, run, times, aligned=aligned, **kwargs
+        )
+
+    def get_nuisance_regressors(self, ses, run, **kwargs):
+        """Heartbeat and breathing regressors for the BOLD images of one run.
+
+        One row per image of the preprocessed series by default; see
+        :meth:`AOTaccess.physio_access.PhysioAccess.nuisance_regressors`.
+        """
+        return self.physio.nuisance_regressors(self.sub, ses, run, **kwargs)
+
+    def has_physio(self):
+        """``True`` if there are heart and breathing recordings of this subject."""
+        return self.physio.available() and bool(self.physio.sessions(self.sub))
 
     # ------------------------------------------------------------------
     # trial table

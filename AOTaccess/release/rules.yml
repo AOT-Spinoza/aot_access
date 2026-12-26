@@ -52,6 +52,12 @@ open_points:
       online_behavior.yaml holds single answers and still has to be reviewed. The
       tables with one row per clip (manifest/online_behavior.tsv, behavior_sdt)
       are published.
+  scan_logs:
+    for: owner
+    default: exclude until decided
+    question: >
+      derivatives/scan_logs has one row per run with what was noted at the scanner.
+      It is new (December 2026). Should it be published?
   scanner_details:
     for: owner
     default: publish as they are
@@ -340,6 +346,12 @@ stores:
       - {id: dataset_files, publish: "{README.md,dataset_description.json,manifest.yaml,trials.tsv,qc_runs.tsv}"}
       - {id: runs, publish: "sub-*/ses-*/*_eyetrack.{h5,tsv,json}"}
 
+  physio:
+    root: derivatives/physio
+    rules:
+      - {id: dataset_files, publish: "{README.md,dataset_description.json,sha256.txt,trials.{tsv,json},qc_runs.{tsv,json},desc-{beats,breaths}_physio.json}"}
+      - {id: runs, publish: "sub-*/ses-*/*_{recording-pulsebelt_physio.{tsv.gz,json},desc-{beats,breaths}_physio.tsv}"}
+
   videos:
     root: derivatives/stimuli/rescaled_final
     rules:
@@ -368,6 +380,7 @@ stores:
       - {id: analysis_views, exclude: "analysis_views/**", prune: true, why: "the GLMsingle results once more under an older layout"}
       - {id: bids_filters, exclude: "bids/bidsfilter*.json", why: "job settings of an earlier preprocessing"}
       - {id: quality_reports, exclude: "derivatives/{QA_display,mriqc}/**", prune: true, open: quality_reports, why: "quality control, partly of data that were replaced since"}
+      - {id: scan_logs, exclude: "derivatives/scan_logs/**", prune: true, open: scan_logs, why: "new; not yet decided"}
       - {id: atlases, exclude: "derivatives/atlases/**", prune: true, open: atlases, why: "copies of atlases published by others"}
       - {id: dl_outputs, exclude: "derivatives/DLoutputs/**", prune: true, open: dl_outputs, why: "the published form of this is stimuli/annotations"}
       - {id: stimulus_sources, exclude: "derivatives/stimuli/{raw,cut,derived,HCPmovies,other_expt_images,rescaled_final_explodes}/**", prune: true,
