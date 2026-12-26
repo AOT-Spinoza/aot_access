@@ -585,25 +585,23 @@ def _first_volume(path):
     return data.reshape(data.shape[:3] + (-1,))[..., 0], image.affine
 
 
+def _reference_image(folders, sub):
+    """The reference image of a subject, in the first folder that has one."""
+    name = f"anat-3T/{sub}/fiducial/{sub}_ses-3Tanat_T1w_FS.nii.gz"
+    found = [folder / name for folder in folders if (folder / name).exists()]
+    assert found, f"no {name} in AOT_REFERENCE_IMAGES"
+    return found[0]
+
+
 def _face_points(root, reference, sub):
     """5000 points of the face in scanner coordinates (mm).
 
-    Without a reference image it is the tissue before and below the brain.
+    They come from the reference image: the published one no longer shows them.
     """
-    name = f"anat-3T/{sub}/fiducial/{sub}_ses-3Tanat_T1w_FS.nii.gz"
-    if not (reference / name).exists():
-        t1, affine = _first_volume(root / DERIVATIVES / name)
-        brain, _ = _first_volume(root / FREESURFER / sub / "mri/aseg.mgz")
-        x, y, z = nib.affines.apply_affine(affine, np.argwhere(brain)[::50]).T
-        where = np.argwhere(t1 > 0.12 * np.median(t1[t1 > 20]))
-        points = nib.affines.apply_affine(affine, where)
-        front = y.min() + 0.85 * np.ptp(y)
-        points = points[(points[:, 1] > front) & (points[:, 2] < z[y > front].min())]
-    else:
-        before, affine = _first_volume(reference / name)
-        after, _ = _first_volume(root / DERIVATIVES / name)
-        points = nib.affines.apply_affine(
-            affine, np.argwhere((before > 0.12 * np.median(before[before > 20])) & (after == 0)))
+    before, affine = _first_volume(reference)
+    after, _ = _first_volume(root / DERIVATIVES / f"anat-3T/{sub}/fiducial/{sub}_ses-3Tanat_T1w_FS.nii.gz")
+    points = nib.affines.apply_affine(
+        affine, np.argwhere((before > 0.12 * np.median(before[before > 20])) & (after == 0)))
     return points[np.random.default_rng(0).choice(len(points), 5000, replace=False)]
 
 
@@ -621,21 +619,21 @@ def test_published_heads_are_defaced(aot_config, clear_files):
     root = aot_config.path("dataset")
     if "AOT_REFERENCE_IMAGES" not in os.environ:
         pytest.skip("AOT_REFERENCE_IMAGES does not name the maintainers' reference images")
-    reference = Path(os.environ["AOT_REFERENCE_IMAGES"])
+    folders = [Path(folder) for folder in os.environ["AOT_REFERENCE_IMAGES"].split(os.pathsep)]
     paths = [path for store, rule, path in clear_files
              if store in ("anatomy", "anatomy_7t", "freesurfer", "pycortex")
              and rule not in ("brain_images", "brain_volumes", "fsaverage")
              and path.endswith((".nii.gz", ".mgz"))]
     assert len(paths) > 300
-    control = reference / "anat-3T/sub-001/fiducial/sub-001_ses-3Tanat_T1w_FS.nii.gz"
     subjects = [f"sub-{s:03d}" for s in range(1, 9)]
-    paths.append(control)
+    controls = [_reference_image(folders, sub) for sub in subjects]
+    paths += controls
     with ProcessPoolExecutor(24) as pool:                     # 300 images of 512 x 512 x 512
-        points = dict(zip(subjects, pool.map(_face_points, [root] * 8, [reference] * 8, subjects)))
+        points = dict(zip(subjects, pool.map(_face_points, [root] * 8, controls, subjects)))
         shares = dict(zip(paths, pool.map(
             _share_of_face, [root / path for path in paths],
-            [points[re.search(r"sub-\d+", str(path))[0]] for path in paths])))
-    assert shares.pop(control) > 0.1                          # positive control
+            [points[re.findall(r"sub-\d+", str(path))[-1]] for path in paths])))
+    assert all(shares.pop(control) > 0.1 for control in controls)      # positive controls
     assert not {path: share for path, share in shares.items() if share > 0.05}
 
 
