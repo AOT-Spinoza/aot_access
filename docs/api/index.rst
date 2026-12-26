@@ -26,6 +26,7 @@ docstrings in source.
    prf_access
    expdesign_access
    eyetracking_access
+   physio_access
    memoryscore_access
    stimulus_info_access
    explog_access

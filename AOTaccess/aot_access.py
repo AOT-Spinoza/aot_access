@@ -7,6 +7,7 @@ from AOTaccess.memoryscore_access import MemoryScoreAccess
 from AOTaccess.preproced_access import PreprocedAccess
 from AOTaccess.roi_access import ROIAccess
 from AOTaccess.eyetracking_access import EyetrackingAccess
+from AOTaccess.physio_access import PhysioAccess
 
 
 class AOTAccess:
@@ -33,6 +34,7 @@ class AOTAccess:
         self.preproced_access = PreprocedAccess(config=self.config)
         self.roi_access = ROIAccess(config=self.config)
         self.eyetracking_access = EyetrackingAccess(config=self.config)
+        self.physio_access = PhysioAccess(config=self.config)
         self.root_path = root_path
 
     def subject(self, sub):
@@ -230,3 +232,21 @@ class AOTAccess:
         return self.eyetracking_access.read_video_gaze(
             sub, video, direction=direction, **kwargs
         )
+
+    # ------------------------------------------------------------------
+    # heart and breathing
+    # ------------------------------------------------------------------
+    def read_physio_trial(self, sub: int, ses: int, run: int, trial: int, **kwargs):
+        """Pulse, breathing belt and heartbeats around one video.
+
+        ``trial`` counts from 0 as in :meth:`read_eye_tracking_trial`. Returns
+        ``(recording, beats)``. See :meth:`PhysioAccess.read_trial_physio`.
+        """
+        return self.physio_access.read_trial_physio(sub, ses, run, trial, **kwargs)
+
+    def read_nuisance_regressors(self, sub: int, ses: int, run: int, **kwargs):
+        """Heartbeat and breathing regressors for the BOLD images of one run.
+
+        See :meth:`PhysioAccess.nuisance_regressors`.
+        """
+        return self.physio_access.nuisance_regressors(sub, ses, run, **kwargs)
