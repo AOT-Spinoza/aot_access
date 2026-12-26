@@ -54,6 +54,7 @@ brain coordinates, and round-trips back to NIfTI.
    user_guide/freesurfer
    user_guide/rois_and_groupings
    user_guide/localizers
+   user_guide/physio
    user_guide/config_and_paths
    user_guide/error_handling
    user_guide/naming_conventions

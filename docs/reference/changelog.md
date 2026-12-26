@@ -8,6 +8,21 @@ Maintained per release. Currently pre-release; see the git log on the
 
 ## Unreleased
 
+- **Heart rate and breathing.** {class}`~AOTaccess.physio_access.PhysioAccess`
+  reads `derivatives/physio`: finger pulse and breathing belt on the clock of the
+  images (`t_scan`), every heartbeat and breath with a quality mark, and a trial
+  table with the keys of the eye-tracking one. It gives the cardiac and breathing
+  phase and the heart rate at any time, heart rate variability in any window, and
+  nuisance regressors for the BOLD images (RETROICOR, heart rate and breathing
+  volume with their response functions) for the 0.9 s and the 1.6 s series. Values
+  that cannot be trusted are NaN. One of the two recording units writes heartbeats
+  0.25 s late; phases take this out unless `aligned=False`. Entry points:
+  {meth}`~AOTaccess.subject.AOTSubject.get_cardiac_phase`,
+  {meth}`~AOTaccess.subject.AOTSubject.get_trial_physio`,
+  {meth}`~AOTaccess.subject.AOTSubject.get_nuisance_regressors`, and on the facade
+  {meth}`~AOTaccess.aot_access.AOTAccess.read_physio_trial` /
+  `read_nuisance_regressors`. Guide: {doc}`../user_guide/physio`. Example:
+  `docs/examples/plot_12_heart_and_breathing.py`.
 - **Eye-tracking access.** {class}`~AOTaccess.eyetracking_access.EyetrackingAccess`
   reads `derivatives/eyetracking` (v1.1): 1000 Hz EyeLink samples for 959 AOT
   runs, a per-run trial table whose `trial` is the 0-based movie-event index of

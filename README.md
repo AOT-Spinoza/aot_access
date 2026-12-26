@@ -28,6 +28,32 @@ the clip spans ±5.698 × ±4.007°), `px`, or `video` (0–1 inside the clip). 
 included in analyses when at least half its samples survive the published gaze
 filters; see `qc_runs.tsv` and the store README for details.
 
+## Read heart rate and breathing
+
+`PhysioAccess` reads `derivatives/physio`: finger pulse and breathing belt of every
+recorded run on the clock of the images, the time of each heartbeat and breath, and
+for each video where in the heart cycle and in the breath it started.
+
+```python
+from AOTaccess.aot_access import AOTAccess
+
+subject = AOTAccess().subject(1)
+
+phase = subject.get_cardiac_phase(ses=7, run=2)               # rad, one value per trial
+recording, beats = subject.get_trial_physio(7, 2, trial=0)    # around one video
+noise = subject.get_nuisance_regressors(7, 2, gaps="mark")    # one row per 0.9 s image
+
+physio = subject.physio
+physio.trials(1, 7, 2)                                        # all measures per trial
+physio.heart_rate_variability(1, 7, 2, [(10, 40), (40, 70)])  # any windows, in s
+physio.read_qc()                                              # quality of every run
+```
+
+Phase 0 is the steepest rise of the pulse at the finger, not the R wave. Two recording
+units were used, and one writes every heartbeat 0.25 s later; the phase takes this out
+unless you say `aligned=False`. Where a beat or breath cannot be trusted the result is
+NaN. See `docs/user_guide/physio.md`.
+
 ## Read native-surface single-trial beta weights
 
 `SurfaceBetaAccess` reads the shared 1.25 mm GLMsingle TYPE-D surface-beta
