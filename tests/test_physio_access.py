@@ -31,6 +31,7 @@ END = VOLUMES * VOLUME_S
 BAD = (50.0, 54.0)  # beats in here are not good
 BREATH_S = 4.0
 ONSETS = np.array([14.4, 18.0, 21.6, 51.0])
+LATE_S = 0.25  # by which the second recording unit writes a beat too late
 
 
 def _beat_times():
@@ -86,7 +87,8 @@ def _belt(t):
     return 1000 * np.where(within < 1.5, within / 1.5, (BREATH_S - within) / 2.5)
 
 
-def _write_run(root, stem, folder):
+def _write_run(root, stem, folder, late=0.0):
+    """The files of a run. ``late``: its recording unit writes every beat this much later."""
     folder = root / folder
     folder.mkdir(parents=True, exist_ok=True)
     t = START + np.arange(int((END - START) * RATE)) / RATE
@@ -103,10 +105,14 @@ def _write_run(root, stem, folder):
         "SamplingFrequency": RATE,
         "StartTime": START,
         "Columns": ["cardiac", "respiratory", "trigger"],
+        "PulseUnit": "unit496" if late else "unit500",
+        "PulseLaterBy": late,
     }
     path = folder / f"{stem}_recording-pulsebelt_physio.json"
     path.write_text(json.dumps(about))
-    for name, table in (("beats", _beats()), ("breaths", _breaths())):
+    beats = _beats()
+    beats["onset"] += late
+    for name, table in (("beats", beats), ("breaths", _breaths())):
         path = folder / f"{stem}_desc-{name}_physio.tsv"
         table.to_csv(path, sep="\t", index=False, na_rep="n/a")
 
@@ -133,7 +139,7 @@ def dataset(tmp_path_factory):
     root = tmp_path_factory.mktemp("dataset")
     store = root / "derivatives" / "physio"
     _write_run(store, "sub-003_ses-04_task-AOT_run-03", "sub-003/ses-04")
-    _write_run(store, "sub-003_ses-pRF_task-pRF_run-01", "sub-003/ses-pRF")
+    _write_run(store, "sub-003_ses-pRF_task-pRF_run-01", "sub-003/ses-pRF", LATE_S)
     for task in ("Dur", "fLoc"):
         stem = f"sub-003_ses-fLocDur_task-{task}_run-01"
         _write_run(store, stem, "sub-003/ses-fLocDur")
@@ -153,6 +159,7 @@ def dataset(tmp_path_factory):
             "onset_movie_scan": ONSETS,
             "clock_certain": [True, True, False, True],
             "cardiac_phase_rad": [1.0, 2.0, np.nan, np.nan],
+            "cardiac_phase_aligned_rad": [1.5, 2.5, np.nan, np.nan],
         }
     )
     trials.to_csv(store / "trials.tsv", sep="\t", index=False, na_rep="n/a")
@@ -261,6 +268,23 @@ def test_cardiac_phase_is_linear_between_beats_and_nan_in_gaps(physio):
     assert np.isnan(physio.cardiac_phase(3, 4, 3, outside)).all()
     assert physio.cardiac_phase(3, 4, 3, np.zeros((2, 3))).shape == (2, 3)
     assert np.ndim(physio.cardiac_phase(3, 4, 3, 10.0)) == 0
+
+
+def test_phases_of_the_late_unit_are_aligned_unless_asked_otherwise(physio):
+    """The same heart, once written in time (videos) and once a quarter of a second late."""
+    times = np.linspace(5, 45, 60)
+    right = physio.cardiac_phase(3, 4, 3, times)
+    assert physio.pulse_later_by(3, 4, 3) == 0
+    assert physio.pulse_later_by(3, "pRF", 1) == LATE_S
+    assert np.allclose(physio.cardiac_phase(3, "pRF", 1, times), right, atol=1e-6)
+    logged = physio.cardiac_phase(3, "pRF", 1, times, aligned=False)
+    assert np.allclose(logged, physio.cardiac_phase(3, 4, 3, times - LATE_S), atol=1e-6)
+    assert np.abs(np.exp(1j * logged) - np.exp(1j * right)).min() > 1
+    same = physio.cardiac_phase(3, 4, 3, times, aligned=False)
+    assert np.array_equal(same, right)
+    fast = [f"cardiac_{f}_{m}" for m in (1, 2) for f in ("cos", "sin")]
+    noise = [physio.nuisance_regressors(3, *key)[fast] for key in ((4, 3), ("pRF", 1))]
+    pd.testing.assert_frame_equal(*noise, atol=1e-6)
 
 
 def test_breathing_phase_in_time_and_in_depth(physio):
@@ -461,6 +485,8 @@ def test_subject_and_facade_expose_the_same_data(dataset):
     b = subject.get_nuisance_regressors(4, 3)
     pd.testing.assert_frame_equal(a, b)
     phase = subject.get_cardiac_phase(4, 3)
+    assert np.allclose(phase, [1.5, 2.5, np.nan, np.nan], equal_nan=True)
+    phase = subject.get_cardiac_phase(4, 3, aligned=False)
     assert np.allclose(phase, [1.0, 2.0, np.nan, np.nan], equal_nan=True)
     direct = subject.physio.cardiac_phase(3, 4, 3, [10.0])
     assert np.array_equal(subject.get_cardiac_phase(4, 3, [10.0]), direct)
@@ -507,7 +533,8 @@ def test_cluster_values_at_video_onsets_equal_the_trial_table(real):
         onset = trials["onset_movie_scan"].to_numpy()
         before = real.heart_rate_variability(*key, np.column_stack([onset - 20, onset]))
         for found, column in (
-            (real.cardiac_phase(*key, onset), "cardiac_phase_rad"),
+            (real.cardiac_phase(*key, onset), "cardiac_phase_aligned_rad"),
+            (real.cardiac_phase(*key, onset, aligned=False), "cardiac_phase_rad"),
             (real.respiratory_phase(*key, onset), "breathing_phase_rad"),
             (60 / real.heart_rate(*key, onset), "interval_0_s"),
             (before["heart_rate_per_min"], "heart_rate_20s_per_min"),

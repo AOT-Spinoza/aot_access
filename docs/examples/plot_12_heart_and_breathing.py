@@ -46,7 +46,8 @@ fig.tight_layout()
 # ---------------------------------------------------------------------------
 # One value per trial, in the order of ``trial_info``. NaN means that the beats around
 # the start cannot be trusted. Sine and cosine of the phase are the two predictors to
-# use in an analysis.
+# use in an analysis. The delay between the two recording units is taken out, so the
+# sessions of a participant can be used together.
 
 trials = subject.trial_info(ses=SES, run=RUN)
 phase = subject.get_cardiac_phase(ses=SES, run=RUN)

@@ -488,7 +488,7 @@ class AOTSubject:
         """
         return self.physio.read_trial_physio(self.sub, ses, run, trial, **kwargs)
 
-    def get_cardiac_phase(self, ses, run, times=None, **kwargs):
+    def get_cardiac_phase(self, ses, run, times=None, *, aligned=True, **kwargs):
         """Where in the heart cycle the videos of one run start, or any other times lie.
 
         Without ``times``: one value per trial, blank trials included, in the order of
@@ -496,11 +496,18 @@ class AOTSubject:
         (seconds from the first volume), also in a localizer run. In rad, 0 at the
         steepest rise of the pulse at the finger; NaN where the beats around the moment
         are not good.
+
+        ``aligned`` takes out the 0.25 s by which one of the two recording units is
+        late, so that all sessions of the subject can be used together. ``False`` gives
+        the phase as logged; never pool that over the units.
         """
         if times is None:
+            name = "cardiac_phase_aligned_rad" if aligned else "cardiac_phase_rad"
             trials = self.physio.trials(self.sub, ses, run)
-            return trials["cardiac_phase_rad"].to_numpy(dtype=float)
-        return self.physio.cardiac_phase(self.sub, ses, run, times, **kwargs)
+            return trials[name].to_numpy(dtype=float)
+        return self.physio.cardiac_phase(
+            self.sub, ses, run, times, aligned=aligned, **kwargs
+        )
 
     def get_nuisance_regressors(self, ses, run, **kwargs):
         """Heartbeat and breathing regressors for the BOLD images of one run.

@@ -15,7 +15,8 @@ Maintained per release. Currently pre-release; see the git log on the
   phase and the heart rate at any time, heart rate variability in any window, and
   nuisance regressors for the BOLD images (RETROICOR, heart rate and breathing
   volume with their response functions) for the 0.9 s and the 1.6 s series. Values
-  that cannot be trusted are NaN. Entry points:
+  that cannot be trusted are NaN. One of the two recording units writes heartbeats
+  0.25 s late; phases take this out unless `aligned=False`. Entry points:
   {meth}`~AOTaccess.subject.AOTSubject.get_cardiac_phase`,
   {meth}`~AOTaccess.subject.AOTSubject.get_trial_physio`,
   {meth}`~AOTaccess.subject.AOTSubject.get_nuisance_regressors`, and on the facade

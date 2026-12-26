@@ -49,8 +49,10 @@ physio.heart_rate_variability(1, 7, 2, [(10, 40), (40, 70)])  # any windows, in 
 physio.read_qc()                                              # quality of every run
 ```
 
-Phase 0 is the steepest rise of the pulse at the finger, not the R wave. Where a beat
-or breath cannot be trusted the result is NaN. See `docs/user_guide/physio.md`.
+Phase 0 is the steepest rise of the pulse at the finger, not the R wave. Two recording
+units were used, and one writes every heartbeat 0.25 s later; the phase takes this out
+unless you say `aligned=False`. Where a beat or breath cannot be trusted the result is
+NaN. See `docs/user_guide/physio.md`.
 
 ## Read native-surface single-trial beta weights
 

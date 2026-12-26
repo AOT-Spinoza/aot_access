@@ -48,6 +48,17 @@ contracts, and how long that takes differs between people. So use sine and cosin
 the phase as two predictors, fit them per participant, and do not compare phases
 between participants.
 
+```{admonition} Two recording units
+:class: warning
+One of the two units with which the scanner recorded (`unit496`) writes every heartbeat
+about 0.25 s later than the other (`unit500`), a fifth to a third of a heart cycle.
+Participants 1, 2, 4, 5 and 7 have sessions with both. `cardiac_phase` and
+`get_cardiac_phase` take this out. With `aligned=False` they give the phase as logged,
+like the column `cardiac_phase_rad`; never pool that over the two units. The column
+`pulse_unit` of both tables names the unit. The times in `read_beats` are as logged. The
+breathing belt is hardly late.
+```
+
 For any other moment give the times: `physio.cardiac_phase(1, 7, 2, times)`. The same
 goes for `respiratory_phase` (0 at the start of breathing in, pi at the start of
 breathing out) and `heart_rate`.
@@ -69,7 +80,8 @@ One trial lasts 3.6 s and holds only one to a handful of such changes. The trial
 that measure (`rmssd_trial_ms`), but a single value says little about the participant
 at that moment; use it in averages over many trials. For the state before a video use
 `rmssd_20s_ms`, which covers the 20 s before it and is shared by neighbouring trials.
-Use either only where `variability_usable` is True.
+Use either only where `variability_usable` is True: there the pulse was good, and inexact
+timing of the beats alone would give an RMSSD of at most 15 ms.
 
 ## Nuisance regressors
 

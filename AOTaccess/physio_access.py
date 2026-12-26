@@ -22,6 +22,11 @@ Phase: a heartbeat is the steepest rise of the pulse *at the finger*, which come
 than the heart's contraction by an amount that differs between people. Fit sine and
 cosine of the phase per participant; do not compare phases between participants.
 
+Two recording units: one of them (``unit496``) writes every heartbeat about 0.25 s later
+than the other (``unit500``), and five participants have sessions with both. The methods
+that give a phase take this out unless you say ``aligned=False``. The lists of beats
+hold the times as they were logged.
+
 Gaps: where a beat or a breath cannot be trusted the methods return NaN. Nothing is
 filled in unless you ask for it.
 """
@@ -113,7 +118,8 @@ class PhysioAccess:
         ``ses`` holds integers for the video sessions and strings for the localizers,
         as everywhere in this library. ``log_present`` says whether there is a
         recording; ``pulse_usable``, ``variability_usable`` and ``belt_usable`` are the
-        verdicts, ``reason`` puts them in words.
+        verdicts, ``reason`` puts them in words. ``pulse_unit`` names the recording
+        unit.
         """
         if self._qc is None:
             table = self._read_table("qc_runs.tsv", dtype={"ses": str})
@@ -322,7 +328,14 @@ class PhysioAccess:
     # ------------------------------------------------------------------
     # phase and rate at any time
     # ------------------------------------------------------------------
-    def cardiac_phase(self, sub, ses, run, times, task=None):
+    def pulse_later_by(self, sub, ses, run, task=None):
+        """Seconds by which this run's recording unit writes a heartbeat later than
+        ``unit500``: 0 or about 0.25. Arguments as in :meth:`read_recording`."""
+        ending = "recording-pulsebelt_physio.json"
+        about = json.loads(self._path(ending, sub, ses, run, task).read_text())
+        return float(about["PulseLaterBy"])
+
+    def cardiac_phase(self, sub, ses, run, times, task=None, *, aligned=True):
         """Where in the heart cycle the given times lie.
 
         Args:
@@ -331,15 +344,21 @@ class PhysioAccess:
             run: Run number.
             times: Times in ``t_scan`` (s), any shape.
             task (str): As in :meth:`read_recording`.
+            aligned (bool): Take out the delay between the two recording units (see
+                :meth:`pulse_later_by`), so that all sessions of a participant can be
+                used together. ``False`` gives the phase as logged, which must not be
+                pooled over the units.
 
         Returns:
             numpy.ndarray: Phase in rad, same shape as ``times``: 0 at the steepest rise
             of the pulse at the finger, 2 pi at the next, linear in between. NaN where
             the beats before and after are not both good. At the start of a video this
-            is ``cardiac_phase_rad`` of :meth:`read_trial_index`.
+            is ``cardiac_phase_aligned_rad`` of :meth:`read_trial_index`, or
+            ``cardiac_phase_rad`` with ``aligned=False``.
         """
         start, stop = _good_intervals(self.read_beats(sub, ses, run, task))
-        return _cardiac_phase(start, stop, times)
+        later = self.pulse_later_by(sub, ses, run, task) if aligned else 0.0
+        return _cardiac_phase(start, stop, np.asarray(times, dtype=float) + later)
 
     def respiratory_phase(self, sub, ses, run, times, *, method="time", task=None):
         """Where in the breath the given times lie.
@@ -416,8 +435,9 @@ class PhysioAccess:
             pandas.DataFrame: One row per window: ``start``, ``stop``, ``rmssd_ms``,
             ``sdnn_ms``, ``heart_rate_per_min`` (NaN when a window does not hold
             enough), ``n_intervals``, ``n_differences``, ``coverage``, and
-            ``variability_usable``: whether beats were timed exactly enough in this run
-            for the two measures of variability. Do not use them where it is False.
+            ``variability_usable``: whether the pulse of this run was good and its beats
+            were timed exactly enough for the two measures of variability. Do not use
+            them where it is False.
         """
         windows = np.atleast_2d(np.asarray(windows, dtype=float))
         if windows.ndim != 2 or windows.shape[1] != 2:
@@ -473,6 +493,7 @@ class PhysioAccess:
         alias, drawn through the volumes with a cubic spline. The ``"bold"`` regressors
         are made in the same way: phase at each volume, then the same spline. Phase
         taken directly at the 0.9 s images would not fit them at all.
+        The 0.25 s by which one recording unit writes heartbeats late are taken out.
 
         Args:
             sub: Subject number.
@@ -529,7 +550,8 @@ class PhysioAccess:
         end = n_volumes * VOLUME_S
         parts = {}
         if cardiac_order:
-            phase = _cardiac_phase(*_good_intervals(beats), taken)
+            later = self.pulse_later_by(sub, ses, run, task)
+            phase = _cardiac_phase(*_good_intervals(beats), taken + later)
             parts["cardiac"] = fast(phase, cardiac_order, "cardiac")
         if respiratory_order:
             recording = self.read_recording(sub, ses, run, task)
