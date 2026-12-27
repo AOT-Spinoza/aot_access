@@ -232,6 +232,7 @@ KNOWN_ENTRIES = {
     ("video_annotations", ""): "manifest ????_fw.mp4 ????_rv.mp4",
     ("video_annotations", "manifest"):
         "DATASET_VERSIONS.yaml DEPRECATED.md online_behavior.tsv behavior_sdt.tsv behavior_sdt.yml "
+        "behavior_sdt_confidence.tsv behavior_sdt_confidence.yml "
         "qwen_description.yml qwen_embedding.yml moten_filter_info_*.yml",
 }
 
@@ -610,6 +611,7 @@ def _stimuli():
     for kind, which, name in (
         ("online behaviour", clips, "behavior/online_behavior.yaml"),
         ("behaviour (signal detection)", clips, "behavior_sdt/behavior_sdt.yaml"),
+        ("behaviour (confidence)", clips, "behavior_sdt_confidence/behavior_sdt_confidence.yaml"),
         ("motion energy 16 Hz", clips, "motion_energy/source_16hz/{c}.h5"),
         ("motion energy 32 Hz", forward, "motion_energy/source_32hz/{c}.npy"),
         ("motion energy display", forward, "motion_energy/display/{c}.h5"),
@@ -633,7 +635,8 @@ def _stimuli():
         yield Expected("video_annotations", kind, counted=tuple(
             (f"{c}.mp4/{folder}", (".hdf5", ".txt"), 1) for c in clips))
     yield Expected("video_annotations", "tables", files=(
-        "manifest/online_behavior.tsv", "manifest/behavior_sdt.tsv", "manifest/behavior_sdt.yml"))
+        "manifest/online_behavior.tsv", "manifest/behavior_sdt.tsv", "manifest/behavior_sdt.yml",
+        "manifest/behavior_sdt_confidence.tsv", "manifest/behavior_sdt_confidence.yml"))
 
 
 def expected():

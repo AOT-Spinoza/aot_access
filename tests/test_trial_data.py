@@ -9,10 +9,12 @@ import yaml
 
 from AOTaccess.subject import AOTSubject
 from AOTaccess.trial_data import (
-    GAZE_COLUMNS, MEMORY_COLUMNS, ONLINE_CLIP_COLUMNS, ONLINE_VIDEO_COLUMNS, build_trial_data,
+    GAZE_COLUMNS, MEMORY_COLUMNS, ONLINE_CLIP_COLUMNS, ONLINE_VIDEO_COLUMNS,
+    ONLINE_VIDEO_CONF_COLUMNS, build_trial_data,
 )
 
-ADDED = [*GAZE_COLUMNS, *MEMORY_COLUMNS, *ONLINE_CLIP_COLUMNS, *ONLINE_VIDEO_COLUMNS]
+ADDED = [*GAZE_COLUMNS, *MEMORY_COLUMNS, *ONLINE_CLIP_COLUMNS, *ONLINE_VIDEO_COLUMNS,
+         *ONLINE_VIDEO_CONF_COLUMNS]
 # Two runs of session 1; run 2 has no eye tracking
 MOVIES = {1: ["0007_fw", "blank", "0012_rv"], 2: ["0012_fw", "0007_fw"]}
 ANNOTATIONS = "derivatives/stimuli/annotations"
@@ -64,6 +66,10 @@ def root(tmp_path):
         folder.mkdir(parents=True)
         (folder / "behavior_sdt.yaml").write_text(
             yaml.safe_dump({"source": {"dprime": dprime, "c": dprime / 10}}))
+        folder = notes / f"{video:04d}_fw.mp4/behavior_sdt_confidence"
+        folder.mkdir()
+        (folder / "behavior_sdt_confidence.yaml").write_text(
+            yaml.safe_dump({"source": {"dprime_conf": dprime + 10, "c_conf": dprime + 20}}))
     return tmp_path
 
 
@@ -100,7 +106,10 @@ def test_every_trial_keeps_its_row_and_gets_its_own_values(root):
     assert t.online_rt[[0, 2, 3, 4]].tolist() == pytest.approx([0.9, 0.6, 0.7, 0.9])
     assert t.online_dprime[[0, 2, 3, 4]].tolist() == [1.25, -0.5, -0.5, 1.25]
     assert t.online_criterion[[0, 2]].tolist() == pytest.approx([0.125, -0.05])
-    assert t.loc[1, [*ONLINE_CLIP_COLUMNS, *ONLINE_VIDEO_COLUMNS]].isna().all()
+    assert t.online_dprime_conf[[0, 2, 3, 4]].tolist() == [11.25, 9.5, 9.5, 11.25]
+    assert t.online_criterion_conf[[0, 2]].tolist() == [21.25, 19.5]
+    assert list(t.columns[-3:]) == ["online_criterion", "online_dprime_conf", "online_criterion_conf"]
+    assert t.loc[1, ADDED[len(GAZE_COLUMNS):]].isna().all()
 
 
 def test_sources_can_be_left_out(root):
@@ -116,20 +125,60 @@ def test_the_condensed_dprime_table_is_preferred(root):
     t = _subject(root).trial_data(gaze=False)
     assert t.online_dprime[[0, 4]].tolist() == [3.0, 3.0]
     assert t.online_dprime[[2, 3]].isna().all()                          # not in the table
+    assert t.online_dprime_conf[[0, 2]].tolist() == [11.25, 9.5]         # this one still has no table
+
+
+def test_the_condensed_confidence_table_is_preferred(root):
+    (root / ANNOTATIONS / "manifest/behavior_sdt_confidence.tsv").write_text(
+        "source_id\tevidence_fw\tdprime_conf\tc_conf\n0007\t9.0\t3.0\t0.5\n")
+    t = _subject(root).trial_data(gaze=False)
+    assert t.online_dprime_conf[[0, 4]].tolist() == [3.0, 3.0]
+    assert t.online_criterion_conf[[0, 4]].tolist() == [0.5, 0.5]
+    assert t.online_dprime_conf[[2, 3]].isna().all()
+    assert t.online_dprime[[0, 2]].tolist() == [1.25, -0.5]              # the standard values are as before
+
+
+def test_without_the_confidence_files_only_their_columns_are_empty(root):
+    paths = list((root / ANNOTATIONS).glob("*/behavior_sdt_confidence/behavior_sdt_confidence.yaml"))
+    assert len(paths) == 2
+    for path in paths:
+        path.rename(path.with_suffix(".away"))
+    with pytest.warns(UserWarning) as caught:
+        t = _subject(root).trial_data()
+    for path in paths:                                       # files that arrive later are found
+        path.with_suffix(".away").rename(path)
+    complete = _subject(root).trial_data()
+    assert len(caught) == 1 and caught[0].filename == __file__
+    for part in ("online_dprime_conf", "online_criterion_conf", "behavior_sdt_confidence.yaml"):
+        assert part in str(caught[0].message)
+    assert t[list(ONLINE_VIDEO_CONF_COLUMNS)].isna().all(axis=None)
+    assert complete.online_dprime_conf[0] == 11.25
+    others = [c for c in complete.columns if c not in ONLINE_VIDEO_CONF_COLUMNS]
+    pd.testing.assert_frame_equal(t[others], complete[others])
+    assert list(t.columns) == list(complete.columns)
+
+
+def test_a_missing_confidence_file_empties_only_its_own_video(root):
+    (root / ANNOTATIONS / "0012_fw.mp4/behavior_sdt_confidence/behavior_sdt_confidence.yaml").unlink()
+    t = _subject(root).trial_data(gaze=False)
+    assert t.online_dprime_conf[[0, 4]].tolist() == [11.25, 11.25]
+    assert t.online_dprime_conf[[2, 3]].isna().all()
+    assert t.online_dprime[[0, 2]].tolist() == [1.25, -0.5]
 
 
 def test_absent_sources_leave_empty_columns_and_warn_once_each(root):
     (root / "derivatives/eyetracking/trials.tsv").unlink()
     (root / "bids/aot/sub-001/ses-01/beh/sub-001_ses-01_task-memory_run-01_events.tsv").unlink()
     (root / ANNOTATIONS / "manifest/online_behavior.tsv").unlink()
-    for path in (root / ANNOTATIONS).glob("*/behavior_sdt/behavior_sdt.yaml"):
+    for path in (root / ANNOTATIONS).glob("*/behavior_sdt*/behavior_sdt*.yaml"):
         path.unlink()
     subject = _subject(root)
     with pytest.warns(UserWarning) as caught:
         t = subject.trial_data()
     messages = [str(w.message) for w in caught]
-    assert len(messages) == 4
-    for part in ("trials.tsv", "task-memory", "online_behavior.tsv", "behavior_sdt.yaml"):
+    assert len(messages) == 5
+    for part in ("trials.tsv", "task-memory", "online_behavior.tsv", "behavior_sdt.yaml",
+                 "behavior_sdt_confidence.yaml"):
         assert sum(part in m for m in messages) == 1
     assert all(w.filename == __file__ for w in caught)                   # points at the caller
     assert len(t) == 5
@@ -187,7 +236,8 @@ def test_real_joins_hit_the_right_trials(aot_config, sub):
     assert all(tested[ses] == (0.5 if ses in short else 1.0) for ses in range(1, 13))
     assert (shown.groupby(["ses", "video"]).mem_correct.nunique() <= 1).all()
     assert shown.loc[shown.mem_tested, ["mem_correct", "mem_rt"]].notna().all(axis=None)
-    assert shown[[*ONLINE_CLIP_COLUMNS, *ONLINE_VIDEO_COLUMNS]].notna().all(axis=None)
+    online = [*ONLINE_CLIP_COLUMNS, *ONLINE_VIDEO_COLUMNS, *ONLINE_VIDEO_CONF_COLUMNS]
+    assert shown[online].notna().all(axis=None)
     assert t.loc[t.is_blank, ADDED[len(GAZE_COLUMNS):]].isna().all(axis=None)
 
 
@@ -213,3 +263,23 @@ def test_real_values_equal_what_the_single_readers_return(aot_config):
         assert clip.direction_accuracy_raw == row.online_accuracy
         detail = stimuli.read_video_behavior_sdt(int(row.video), row.direction)["source"]
         assert (detail["dprime"], detail["c"]) == (row.online_dprime, row.online_criterion)
+        detail = stimuli.read_video_behavior_sdt_confidence(int(row.video), row.direction)["source"]
+        assert (detail["dprime_conf"], detail["c_conf"]) == (row.online_dprime_conf, row.online_criterion_conf)
+
+
+@pytest.mark.cluster
+def test_real_confidence_columns_without_the_table(aot_config, monkeypatch):
+    """The files of the videos give the same as the table, and nothing is reported absent."""
+    from AOTaccess.errors import DataNotFoundError
+    from AOTaccess.stimulus_info_access import StimuliInfoAccess
+
+    subject = AOTSubject(3, config=aot_config)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        from_table = subject.trial_data(gaze=False)
+
+        def absent(self, video=None):
+            raise DataNotFoundError("no table")
+        monkeypatch.setattr(StimuliInfoAccess, "read_behavior_sdt_confidence_table", absent)
+        from_files = subject.trial_data(gaze=False)
+    pd.testing.assert_frame_equal(from_table, from_files)

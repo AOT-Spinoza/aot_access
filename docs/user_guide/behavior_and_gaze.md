@@ -9,7 +9,7 @@ from AOTaccess.subject import AOTSubject
 
 sub = AOTSubject(3)
 data = sub.trial_data()
-data.shape                                  # (10080, 25)
+data.shape                                  # (10080, 27)
 data.loc[0, ["video", "direction", "gaze_valid_frac", "online_accuracy"]].tolist()
 # [547.0, 'rv', 1.0, 0.25]
 ```
@@ -46,6 +46,7 @@ betas[steady.beta_index.astype(int)].shape  # (552, 108441)
 | `online_rt` | their mean response time in seconds |
 | `online_dprime` | how well observers told the forward from the reversed video |
 | `online_criterion` | their bias; negative means towards "forward" |
+| `online_dprime_conf`, `online_criterion_conf` | the same two from choice and confidence together; other numbers, not to be mixed with the two above |
 
 Values that do not apply are missing. For blank trials that is all of `mem_` and
 `online_`; gaze exists for blanks too. If a part of the dataset is absent from
@@ -83,9 +84,57 @@ task.groupby("shown").correct.mean().round(3).tolist()  # [0.994, 0.967]
 The `online_` columns do not come from the subject. Other people judged online
 whether a clip ran forward or backward. Accuracy, confidence and response time
 belong to the clip in the direction shown, and average all observers.
-`online_dprime` and `online_criterion` belong to the video, are the same for its
-forward and reversed trials, and use only the observers who passed a quality
-screen.
+The other four belong to the video, are the same for its forward and reversed
+trials, and use only the observers who passed a quality screen.
+
+There are two versions of sensitivity and bias, with the same meaning and sign:
+
+- `online_dprime` and `online_criterion` use only the choice, forward or backward.
+- `online_dprime_conf` and `online_criterion_conf` also use how sure the observers
+  were, from 1 to 5. Videos that nearly everyone judges correctly still differ in
+  these.
+
+Over videos they correlate 0.93 (sensitivity) and 0.88 (bias), but they are not the
+same numbers. Use one version in an analysis and never average them.
+
+```{warning}
+**An `online_dprime_conf` above 4.5 is at the ceiling.** Observers agree on no order
+among these videos (237 of all 2179), so treat them as one group. Just below 4.5 the
+distances between videos depend on the model: use ranks or a few groups there.
+```
+
+`online_dprime_conf` and `online_criterion_conf` are themselves correlated over
+videos (0.75), so put both in one regression. Repeat it with `sureness` added, which
+is explained below.
+
+The file of a clip has what is behind these values:
+
+```python
+from AOTaccess.stimulus_info_access import StimuliInfoAccess
+
+stim = StimuliInfoAccess()
+clip = stim.read_video_behavior_sdt_confidence(1, "rv")
+clip["render"]["evidence"]           # 0.5473: played in reverse (rv), it looks backward
+clip["source"]["evidence_bw"]        # 0.5473: the same number, bw stands for rv
+clip["source"]["evidence_fw"]        # -1.087: played forward, it looks forward
+clip["source"]["dprime_conf"]        # 1.6343, evidence_bw - evidence_fw
+clip["source"]["c_conf"]             # -0.2698, (evidence_bw + evidence_fw) / 2
+clip["conventions"]["sureness"]      # every field is explained in the file
+
+table = stim.read_behavior_sdt_confidence_table()       # one row per video
+table.shape                                             # (2179, 18)
+table.at_ceiling.sum()                                  # 237
+```
+
+`evidence` is how backward the clip looks when it is played that way: above 0 it
+looks backward, below 0 forward. The unit is the standard deviation of the evidence
+in one view. `sureness` is how sure people are about the clip whichever way it is
+played, beyond what the two evidences say: above 0 is surer than expected.
+
+Apart from the counts and `mean_confidence`, these are model estimates: the less the
+answers say about a clip, the more its values are pulled towards those of the other
+clips. Values with `_sd` are their posterior standard deviations, which are somewhat too
+small near the ceiling.
 
 ## Gaze samples
 

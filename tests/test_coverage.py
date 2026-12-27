@@ -56,6 +56,7 @@ def test_sizes_of_the_study(rows):
     assert n_files["bids", "original field maps"] == 114 * 30
     assert n_files["bids", "sbref"] == 90 * 4 + 24 * 2
     assert n_files["videos", "clips"] == 2179 * 2
+    assert n_files["video_annotations", "behaviour (confidence)"] == 2179 * 2
     counted = {(r.store, r.kind, r.subject): sum(n for _, _, n in r.counted) for r in rows}
     # 360 regions in one hemisphere each; the other atlases also have masks of both together
     in_atlases = 3 * 25 + 2 * 360 + (17 + 16 + 18) + 3 * 35 + 3 * 75 + 3 * 35
@@ -83,6 +84,9 @@ def test_sizes_of_the_study(rows):
     "group/fsaverage/atlas-wang_2015/group_space-fsaverage_atlas-wang_2015_hemi-L_mpm.annot",
     "sub-006/qc/atlas-wang_2015_on-sub-006.png",
     "index.tsv",
+    "2179_rv.mp4/behavior_sdt_confidence/behavior_sdt_confidence.yaml",
+    "manifest/behavior_sdt_confidence.tsv",
+    "manifest/behavior_sdt_confidence.yml",
 ])
 def test_kinds_that_were_forgotten_once(rows, path):
     assert [r for r in rows if path in r.files]
@@ -109,6 +113,13 @@ def test_known_gaps_are_about_expected_files(rows):
                 and fnmatchcase(r.kind, gap.kind)
                 for f in r.files if fnmatchcase(f.split("/")[-1], gap.files)]
         assert hits, gap
+
+
+def test_only_the_standard_behaviour_tables_may_be_absent():
+    """Not those with confidence, whose names begin in the same way."""
+    row = next(r for r in cov.expected() if (r.store, r.kind) == ("video_annotations", "tables"))
+    absent = {f for f in row.files if cov._known_gap(row, f.split("/")[-1])}
+    assert absent == {"manifest/behavior_sdt.tsv", "manifest/behavior_sdt.yml"}
 
 
 def test_known_entries_cover_the_stores():

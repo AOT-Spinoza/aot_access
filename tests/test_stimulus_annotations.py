@@ -10,6 +10,7 @@ import yaml
 
 from AOTaccess.stimulus_info_access import StimuliInfoAccess
 from AOTaccess.errors import DataNotFoundError
+from AOTaccess.trial_data import _parse_source
 
 
 @pytest.fixture
@@ -105,7 +106,7 @@ def test_moten_filter_info_rejects_bad_freq(synthetic_localizers):
     "read_semantic_segmentation", "read_action_detection", "read_action_classification",
     "read_captioning", "read_depth_estimation", "read_keypoint_detection",
     "read_instance_segmentation", "read_object_detection", "read_video_behavior",
-    "read_video_behavior_sdt",
+    "read_video_behavior_sdt", "read_video_behavior_sdt_confidence",
 ])
 def test_missing_annotation_names_the_path(tmp_path, reader):
     stim = StimuliInfoAccess(root_dir=tmp_path)
@@ -195,7 +196,7 @@ def test_available_annotations(stim):
     # behavior is the newly added one; all earlier kinds remain
     expected = {
         "action_classification", "action_detection", "behavior", "behavior_sdt",
-        "captioning", "depth_estimation", "instance_segmentation", "keypoints",
+        "behavior_sdt_confidence", "captioning", "depth_estimation", "instance_segmentation", "keypoints",
         "motion_energy",
         "object_detection", "qwen_description", "qwen_embedding",
         "sbert_embeddings", "semantic_segmentation",
@@ -388,6 +389,207 @@ def test_behavior_sdt_manifest_missing_raises(tmp_path):
     with pytest.raises(DataNotFoundError) as ei:
         stim.read_behavior_sdt_meta()
     assert "behavior_sdt.yml" in str(ei.value)
+
+
+# ---------------------------------------------------------------------------
+# behavior_sdt_confidence: the same judgements with the confidence ratings
+# ---------------------------------------------------------------------------
+
+# More fields may be added to the last three blocks, so test for "at least".
+CONFIDENCE_YAML_KEYS = BEHAVIOR_SDT_YAML_KEYS | {"measure"}
+CONFIDENCE_RENDER = {"n_views", "mean_confidence", "evidence", "evidence_sd"}
+CONFIDENCE_SOURCE = {
+    "n_views_fw", "n_views_bw", "evidence_fw", "evidence_bw", "evidence_fw_sd", "evidence_bw_sd",
+    "dprime_conf", "c_conf", "dprime_conf_sd", "c_conf_sd", "dprime_c_conf_corr", "at_ceiling",
+    "sureness", "sureness_sd",
+}
+CONFIDENCE_CONTEXT = {"n_sources", "n_observers", "reliability_between_observers", "corr_with_standard"}
+CONFIDENCE_TABLE_COLUMNS = CONFIDENCE_SOURCE | {
+    "source_id", "stimulus_id_fw", "stimulus_id_bw", "yaml_path"}
+
+
+def _check_confidence_pair(fw, rv):
+    """What must hold for the two files of any clip."""
+    for record, direction, side in ((fw, "forward", "fw"), (rv, "backward", "bw")):
+        assert CONFIDENCE_YAML_KEYS <= set(record)
+        assert record["schema_version"] == 1
+        assert record["annotation_type"] == "behavior_sdt_confidence"
+        assert {"name", "version", "description"} <= set(record["measure"])
+        assert record["video"]["direction"] == direction
+        render, source = record["render"], record["source"]
+        assert CONFIDENCE_RENDER <= set(render)
+        assert CONFIDENCE_SOURCE <= set(source)
+        context = record["corpus_context"]
+        assert CONFIDENCE_CONTEXT <= set(context)
+        assert {"dprime_conf", "c_conf"} <= set(context["reliability_between_observers"])
+        assert {"dprime", "c"} <= set(context["corr_with_standard"])
+        # the render block is this direction's side of the source block
+        assert render["n_views"] == source[f"n_views_{side}"]
+        assert render["evidence"] == pytest.approx(source[f"evidence_{side}"])
+        assert render["evidence_sd"] == pytest.approx(source[f"evidence_{side}_sd"])
+        assert 1 <= render["mean_confidence"] <= 5
+        # sensitivity and criterion follow from the two evidences, all rounded to 4 decimals
+        forward, backward = source["evidence_fw"], source["evidence_bw"]
+        assert source["dprime_conf"] == pytest.approx(backward - forward, abs=2e-3)
+        assert source["c_conf"] == pytest.approx((backward + forward) / 2, abs=2e-3)
+        assert source["at_ceiling"] is (source["dprime_conf"] > 4.5)
+        assert CONFIDENCE_RENDER | CONFIDENCE_SOURCE <= set(record["conventions"])   # each explained
+        # never under the names of the standard values, which are other numbers
+        assert not {"dprime", "c"} & set(source)
+    assert fw["source"] == rv["source"]
+    assert fw["corpus_context"] == rv["corpus_context"]
+
+
+@pytest.fixture
+def synthetic_confidence(tmp_path):
+    """Both files of clip 1 and a table of two clips. All values are invented."""
+    ann = tmp_path / "derivatives/stimuli/annotations"
+    (ann / "manifest").mkdir(parents=True)
+    source = {
+        "n_views_fw": 20, "n_views_bw": 10, "evidence_fw": -1.5004, "evidence_bw": 0.5,
+        "evidence_fw_sd": 0.2, "evidence_bw_sd": 0.3, "dprime_conf": 2.0004, "c_conf": -0.5002,
+        "dprime_conf_sd": 0.36, "c_conf_sd": 0.18, "dprime_c_conf_corr": 0.1, "at_ceiling": False,
+        "sureness": 0.05, "sureness_sd": 0.1,
+    }
+    for name, direction, side in (("0001_fw", "forward", "fw"), ("0001_rv", "backward", "bw")):
+        record = {
+            "schema_version": 1, "annotation_type": "behavior_sdt_confidence",
+            "generated_utc": "2000-01-01T00:00:00+00:00", "producer": {"package": "invented"},
+            "measure": {"name": "invented", "version": 1, "description": "invented"},
+            "video": {"name": name, "source_id": "0001", "direction": direction},
+            "conventions": dict.fromkeys(CONFIDENCE_RENDER | CONFIDENCE_SOURCE, "invented"),
+            "render": {"n_views": source[f"n_views_{side}"], "mean_confidence": 3.0,
+                       "evidence": source[f"evidence_{side}"],
+                       "evidence_sd": source[f"evidence_{side}_sd"], "a_later_field": 1},
+            "source": source,
+            "corpus_context": {
+                "n_sources": 2, "n_observers": 30,
+                "reliability_between_observers": {"dprime_conf": 0.5, "c_conf": 0.5},
+                "corr_with_standard": {"dprime": 0.5, "c": 0.5}},
+        }
+        folder = ann / f"{name}.mp4/behavior_sdt_confidence"
+        folder.mkdir(parents=True)
+        (folder / "behavior_sdt_confidence.yaml").write_text(yaml.safe_dump(record))
+    rows = [{"source_id": f"{video:04d}", **source, "at_ceiling": ceiling,
+             "stimulus_id_fw": "0123456789012345", "stimulus_id_bw": "12345678901234e5",
+             "yaml_path": f"{video:04d}_fw.mp4/behavior_sdt_confidence/behavior_sdt_confidence.yaml"}
+            for video, ceiling in ((1, False), (2, True))]
+    pd.DataFrame(rows).to_csv(ann / "manifest/behavior_sdt_confidence.tsv", sep="\t", index=False)
+    (ann / "manifest/behavior_sdt_confidence.yml").write_text(
+        yaml.safe_dump({"annotation_type": "behavior_sdt_confidence"}))
+    return tmp_path
+
+
+def test_confidence_files_synthetic(synthetic_confidence):
+    stim = StimuliInfoAccess(root_dir=synthetic_confidence)
+    fw = stim.read_video_behavior_sdt_confidence(1)
+    _check_confidence_pair(fw, stim.read_video_behavior_sdt_confidence(1.0, "rv"))
+    assert fw["video"]["name"] == "0001_fw"                    # forward is the default
+    assert fw["render"]["a_later_field"] == 1                  # new fields are passed on
+
+
+def test_confidence_table_synthetic(synthetic_confidence):
+    stim = StimuliInfoAccess(root_dir=synthetic_confidence)
+    df = stim.read_behavior_sdt_confidence_table()
+    assert set(df.columns) == CONFIDENCE_TABLE_COLUMNS
+    assert df.source_id.tolist() == ["0001", "0002"]           # text, with the zeros
+    assert df.stimulus_id_fw[0] == "0123456789012345"          # may look like a number
+    assert df.stimulus_id_bw[0] == "12345678901234e5"
+    assert df.at_ceiling.dtype == bool and df.at_ceiling.tolist() == [False, True]
+    for video in (2, 2.0, np.int64(2), "2", "0002"):
+        one = stim.read_behavior_sdt_confidence_table(video=video)
+        assert one.index.tolist() == [0] and one.source_id.tolist() == ["0002"]
+    assert stim.read_behavior_sdt_confidence_table(video=3).empty
+    for wrong, error in (([1, 2], TypeError), ("0001_fw", ValueError)):
+        with pytest.raises(error):                             # not an empty table
+            stim.read_behavior_sdt_confidence_table(video=wrong)
+    df["dprime_conf"] = 0.0                                    # the caller's copy
+    path = stim.annotations_manifest_dir() / "behavior_sdt_confidence.tsv"
+    path.unlink()                                              # read once, then from memory
+    assert stim.read_behavior_sdt_confidence_table().dprime_conf.tolist() == [2.0004, 2.0004]
+    assert stim.read_behavior_sdt_confidence_meta()["annotation_type"] == "behavior_sdt_confidence"
+
+
+def test_confidence_and_standard_tables_are_kept_apart(synthetic_confidence):
+    stim = StimuliInfoAccess(root_dir=synthetic_confidence)
+    stim.read_behavior_sdt_confidence_table()
+    with pytest.raises(DataNotFoundError, match="behavior_sdt.tsv"):
+        stim.read_behavior_sdt_table()
+    with pytest.raises(DataNotFoundError, match="behavior_sdt.yaml"):
+        stim.read_video_behavior_sdt(1)
+
+
+def test_missing_confidence_files_name_the_full_path(tmp_path):
+    stim = StimuliInfoAccess(root_dir=tmp_path)
+    ann = tmp_path / "derivatives/stimuli/annotations"
+    for read, path in (
+        (lambda: stim.read_video_behavior_sdt_confidence(12, "rv"),
+         ann / "0012_rv.mp4/behavior_sdt_confidence/behavior_sdt_confidence.yaml"),
+        (stim.read_behavior_sdt_confidence_table, ann / "manifest/behavior_sdt_confidence.tsv"),
+        (stim.read_behavior_sdt_confidence_meta, ann / "manifest/behavior_sdt_confidence.yml"),
+    ):
+        with pytest.raises(DataNotFoundError) as error:
+            read()
+        assert str(path) in str(error.value)
+
+
+@pytest.mark.cluster
+@pytest.mark.parametrize("video", [1, 2, 547, 1000, 2179])
+def test_real_confidence_files(stim, video):
+    fw = stim.read_video_behavior_sdt_confidence(video, "fw")
+    rv = stim.read_video_behavior_sdt_confidence(video, "rv")
+    _check_confidence_pair(fw, rv)
+    for record, name in ((fw, f"{video:04d}_fw"), (rv, f"{video:04d}_rv")):
+        assert record["video"]["name"] == name
+        standard = stim.read_video_behavior_sdt(video, name[-2:])
+        assert record["render"]["n_views"] == standard["render"]["n_views"]      # the same answers
+        assert record["video"]["stimulus_id"] == standard["video"]["stimulus_id"]
+
+
+@pytest.mark.cluster
+def test_real_confidence_values_of_clip_1(stim):
+    fw = stim.read_video_behavior_sdt_confidence(1, "fw")
+    rv = stim.read_video_behavior_sdt_confidence(1, "rv")
+    assert (fw["source"]["dprime_conf"], fw["source"]["c_conf"]) == (1.6343, -0.2698)
+    assert fw["source"]["at_ceiling"] is False
+    assert (fw["render"]["n_views"], fw["render"]["evidence"]) == (18, -1.0870)
+    assert (rv["render"]["n_views"], rv["render"]["evidence"]) == (17, 0.5473)
+
+
+@pytest.mark.cluster
+def test_real_confidence_table(stim):
+    """The table against the files of all videos, and against the standard annotation."""
+    df = stim.read_behavior_sdt_confidence_table()
+    assert CONFIDENCE_TABLE_COLUMNS <= set(df.columns)
+    assert df.source_id.is_unique
+    assert set(df.source_id) == {f"{video:04d}" for video in range(1, 2180)}
+    assert df.at_ceiling.dtype == bool and df.at_ceiling.sum() == 237
+
+    def sources(annotation, fields):
+        paths = [stim.get_video_annotation_dir(v) / annotation / f"{annotation}.yaml" for v in df.source_id]
+        return pd.DataFrame([_parse_source(path, fields) for path in paths], columns=fields)
+
+    fields = tuple(sorted(CONFIDENCE_SOURCE))
+    pd.testing.assert_frame_equal(df[list(fields)], sources("behavior_sdt_confidence", fields))
+    standard = sources("behavior_sdt", ("dprime", "c", "n_views_fw", "n_views_bw"))
+    assert df[["n_views_fw", "n_views_bw"]].equals(standard[["n_views_fw", "n_views_bw"]])
+    assert df.dprime_conf.corr(standard.dprime) == pytest.approx(0.93, abs=0.005)
+    assert df.c_conf.corr(standard.c) == pytest.approx(0.88, abs=0.005)
+
+    row = stim.read_behavior_sdt_confidence_table(video=547).iloc[0]
+    assert row.yaml_path == "0547_fw.mp4/behavior_sdt_confidence/behavior_sdt_confidence.yaml"
+    assert (stim.video_annotation_dir / row.yaml_path).exists()
+    assert row.stimulus_id_bw == stim.read_video_behavior_sdt_confidence(547, "rv")["video"]["stimulus_id"]
+
+
+@pytest.mark.cluster
+def test_real_confidence_meta(stim):
+    meta = stim.read_behavior_sdt_confidence_meta()
+    assert (CONFIDENCE_YAML_KEYS - {"video", "render", "source"}) | {"table"} <= set(meta)
+    assert meta["annotation_type"] == "behavior_sdt_confidence"
+    clip = stim.read_video_behavior_sdt_confidence(1)
+    for block in ("measure", "conventions", "corpus_context"):
+        assert meta[block] == clip[block]
 
 
 # ---------------------------------------------------------------------------

@@ -30,6 +30,7 @@ class StimuliInfoAccess:
         # Lazy caches for the bulky cross-video annotation files.
         self._online_behavior = None
         self._behavior_sdt = None
+        self._behavior_sdt_confidence = None
         self._moten_filter_info = {}
 
     # ------------------------------------------------------------------
@@ -152,6 +153,103 @@ class StimuliInfoAccess:
     def read_behavior_sdt_meta(self):
         """Metadata about the behavior_sdt annotation pipeline."""
         return self._read_manifest_yaml("behavior_sdt.yml")
+
+    def read_video_behavior_sdt_confidence(self, video_id: int, direction: str = "fw"):
+        """How a video looks to online observers, from choice and confidence.
+
+        The observers said whether a clip ran forward or backward, and how sure
+        they were (1-5). :meth:`read_video_behavior_sdt` uses the choices only.
+        Here choice and confidence are one ordered answer, so that clips which
+        nearly everyone judges correctly still differ.
+
+        Parameters:
+            video_id (int): Video identification number.
+            direction (str): ``"fw"`` or ``"rv"``.
+
+        Returns a dict with the blocks of :meth:`read_video_behavior_sdt` and
+        ``measure`` (name, version and description of the measure).
+        ``conventions`` explains every field in words. The values are in:
+
+        ``render`` : this direction
+            ``n_views``, ``mean_confidence``, ``evidence`` and ``evidence_sd``.
+            ``evidence`` is how backward the clip looks when it is played this
+            way: above 0 it looks backward, below 0 forward. The unit is the
+            standard deviation of the evidence in one view.
+        ``source`` : both directions, the same in the ``fw`` and ``rv`` file
+            ``_bw`` stands for the reversed clip (``rv``). ``n_views_fw``,
+            ``n_views_bw``, ``evidence_fw`` and ``evidence_bw``, and from the last
+            two the sensitivity ``dprime_conf`` (``evidence_bw - evidence_fw``) and
+            the criterion ``c_conf`` (``(evidence_bw + evidence_fw) / 2``). A
+            negative criterion is a bias to "forward", as for the standard ``c``.
+            ``dprime_c_conf_corr`` is the correlation between the uncertainties of
+            these two, with an error of about 0.1; ``conventions`` has the exact
+            formula. ``at_ceiling`` is true for a ``dprime_conf`` above 4.5:
+            observers agree on no order among these clips, so treat them as one
+            group. ``sureness`` is how sure people are about the clip whichever way
+            it is played, beyond what the two evidences say: above 0 is surer than
+            expected.
+        ``corpus_context`` : all videos, the same in every file
+            ``n_sources``, ``n_observers``, ``reliability_between_observers`` and
+            ``corr_with_standard``.
+
+        Apart from the counts and ``mean_confidence``, the values are estimates of
+        a model: the less the answers say about a clip, the more its values are
+        pulled towards those of the other clips. A name with ``_sd`` is the
+        posterior standard deviation of a value. Near the ceiling it is somewhat
+        too small, and the distances between clips depend on the model: just below
+        4.5 use ranks or a few groups.
+
+        ``dprime_conf`` and ``c_conf`` mean the same as the standard ``dprime``
+        and ``c`` but are not the same numbers: do not mix or average the two
+        sets. ``dprime_conf`` and ``c_conf`` are correlated over clips (0.75), so
+        use both in one regression, and repeat it with ``sureness`` added. The
+        observers are not the people in the scanner.
+        """
+        path = (
+            self.get_video_annotation_dir(video_id, direction)
+            / "behavior_sdt_confidence"
+            / "behavior_sdt_confidence.yaml"
+        )
+        if not path.exists():
+            raise DataNotFoundError(
+                f"Per-video behavior SDT YAML with confidence not found: {path}"
+            )
+        with open(path) as f:
+            return yaml.safe_load(f)
+
+    def read_behavior_sdt_confidence_table(self, video=None):
+        """The confidence-based values of all videos, one row per video.
+
+        The columns are ``source_id``, the ``source`` block of
+        :meth:`read_video_behavior_sdt_confidence`, which explains them,
+        ``stimulus_id_fw``, ``stimulus_id_bw`` and ``yaml_path``, the forward
+        file relative to the annotations folder. A row describes both directions
+        of a video, so there is no ``direction`` to select. Cached after the
+        first load.
+
+        ``source_id`` is text here, such as ``"0001"``. It is a number in
+        :meth:`read_online_behavior_table` and :meth:`read_behavior_sdt_table`:
+        convert it with ``.astype(int)`` before joining them.
+
+        Parameters:
+            video (int): Only the row of this video.
+        """
+        if self._behavior_sdt_confidence is None:
+            path = self.annotations_manifest_dir() / "behavior_sdt_confidence.tsv"
+            if not path.exists():
+                raise DataNotFoundError(
+                    f"Behavior SDT table with confidence not found: {path}"
+                )
+            text = dict.fromkeys(("source_id", "stimulus_id_fw", "stimulus_id_bw"), str)
+            self._behavior_sdt_confidence = pd.read_csv(path, sep="\t", dtype=text)
+        df = self._behavior_sdt_confidence
+        if video is not None:
+            df = df[df.source_id == fmt_video(int(video))]
+        return df.reset_index(drop=True)
+
+    def read_behavior_sdt_confidence_meta(self):
+        """Metadata about the behavior_sdt_confidence annotation pipeline."""
+        return self._read_manifest_yaml("behavior_sdt_confidence.yml")
 
     def read_qwen_description_meta(self):
         """Metadata about the qwen_description annotation pipeline."""

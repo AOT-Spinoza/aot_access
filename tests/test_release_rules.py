@@ -279,6 +279,9 @@ def test_held_back_until_reviewed(packaged, point, path):
     DERIVATIVES + "roi/group/cifti/atlas-wang_2015/group_space-fsLR170k_atlas-wang_2015_dlabel.nii",
     DERIVATIVES + "roi/sub-001/cifti/atlas-wang_2015/sub-001_space-fsLR_den-170k_atlas-wang_2015_dlabel.nii",
     DERIVATIVES + "stimuli/annotations/0001_rv.mp4/behavior_sdt/behavior_sdt.yaml",
+    DERIVATIVES + "stimuli/annotations/0001_rv.mp4/behavior_sdt_confidence/behavior_sdt_confidence.yaml",
+    DERIVATIVES + "stimuli/annotations/manifest/behavior_sdt_confidence.tsv",
+    DERIVATIVES + "stimuli/annotations/manifest/behavior_sdt_confidence.yml",
     DERIVATIVES + "stimuli/annotations/manifest/online_behavior.tsv",  # one row per clip
 ])
 def test_publishable_examples(packaged, path):

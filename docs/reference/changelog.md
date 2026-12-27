@@ -20,6 +20,14 @@ There has been no numbered release yet. The newest changes come first.
 - `trial_table()` has the columns `trial_nr` and `beta_index`.
 - {meth}`~AOTaccess.subject.AOTSubject.trial_data`: gaze, memory task and online
   ratings per trial. See {doc}`../user_guide/behavior_and_gaze`.
+- **Online behaviour with confidence.** The annotation `behavior_sdt_confidence`
+  gives sensitivity `dprime_conf` and criterion `c_conf` from choice and confidence
+  together. Read it with
+  {meth}`~AOTaccess.stimulus_info_access.StimuliInfoAccess.read_video_behavior_sdt_confidence`,
+  `read_behavior_sdt_confidence_table` and `read_behavior_sdt_confidence_meta`.
+  `trial_data()` has the new columns `online_dprime_conf` and
+  `online_criterion_conf`. The standard `behavior_sdt` is unchanged. See
+  {doc}`../user_guide/behavior_and_gaze`.
 - {class}`~AOTaccess.eyetracking_access.EyetrackingAccess` reads the 1000 Hz gaze
   of 959 main-task runs per trial, per video and per video frame, in degrees from
   the fixation mark, pixels or positions within the clip. `read_qc()` says which

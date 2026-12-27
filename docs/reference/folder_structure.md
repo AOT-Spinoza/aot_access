@@ -103,6 +103,7 @@ pictures/NNNN_{fw,rv}.png                       # stills
 annotations/NNNN_{fw,rv}.mp4/
   behavior/online_behavior.yaml                 # direction judgements of online observers
   behavior_sdt/behavior_sdt.yaml                # their sensitivity and bias
+  behavior_sdt_confidence/behavior_sdt_confidence.yaml   # the same, using their confidence too
   motion_energy/{display,source_16hz,source_32hz}/   # .h5, some also .npy
   qwen_description/, qwen_embedding/, sbert_embeddings/, captioning/
   action_classification/, action_detection/, keypoints/
@@ -110,6 +111,7 @@ annotations/NNNN_{fw,rv}.mp4/
 annotations/manifest/                           # tables over all videos
   online_behavior.tsv                           # one row per video and direction
   behavior_sdt.tsv, behavior_sdt.yml            # one row per video; not in the dataset yet
+  behavior_sdt_confidence.{tsv,yml}             # one row per video, and how it was made
   qwen_{description,embedding}.yml              # how these were made
   moten_filter_info_{display,source_16,source_32}.yml   # motion-energy filters
 ```

@@ -38,18 +38,28 @@ event, and adds columns from three other sources. The prefix names the source.
     What the keys mean is inferred, see :mod:`AOTaccess.memoryscore_access`.
 
 ``online_`` : direction judgements of the clip by online observers
-    ========================  ==================================================
-    ``online_accuracy``       fraction who named the direction of this clip
-    ``online_confidence``     mean confidence, 1-5
-    ``online_rt``             mean response time, in seconds
-    ``online_dprime``         d-prime of the video, forward against reversed
-    ``online_criterion``      criterion; negative means a bias to "forward"
-    ========================  ==================================================
+    =========================  ==================================================
+    ``online_accuracy``        fraction who named the direction of this clip
+    ``online_confidence``      mean confidence, 1-5
+    ``online_rt``              mean response time, in seconds
+    ``online_dprime``          d-prime of the video, forward against reversed
+    ``online_criterion``       criterion; negative means a bias to "forward"
+    ``online_dprime_conf``     d-prime from choice and confidence together
+    ``online_criterion_conf``  criterion from choice and confidence together
+    =========================  ==================================================
 
     The first three belong to the clip in the direction shown and average all
-    observers. The last two belong to the video, so they are the same for its
+    observers. The others belong to the video, so they are the same for its
     forward and reversed trials, and use only the observers who passed the
     quality screen.
+
+    ``online_dprime`` and ``online_criterion`` use only the choices. The two
+    ``_conf`` columns also use how sure the observers were, so videos that nearly
+    everyone judges correctly still differ. They mean the same but are not the
+    same numbers: use one set or the other, and never average them. An
+    ``online_dprime_conf`` above 4.5 is at the ceiling: observers agree on no
+    order among these videos, so treat them as one group. See
+    :meth:`~AOTaccess.stimulus_info_access.StimuliInfoAccess.read_video_behavior_sdt_confidence`.
 
 Values that do not apply or do not exist are missing (NaN, or ``<NA>`` in the
 true/false columns). For blanks that is all of ``mem_`` and ``online_``.
@@ -75,9 +85,10 @@ GAZE_COLUMNS = (
 MEMORY_COLUMNS = ("mem_tested", "mem_correct", "mem_rt")
 ONLINE_CLIP_COLUMNS = ("online_accuracy", "online_confidence", "online_rt")
 ONLINE_VIDEO_COLUMNS = ("online_dprime", "online_criterion")
+ONLINE_VIDEO_CONF_COLUMNS = ("online_dprime_conf", "online_criterion_conf")
 
 _TRUE_FALSE = ("gaze_included", "mem_tested", "mem_correct")
-# The C parser reads the 2160 files of one subject in 1.5 s, the Python one in 12 s.
+# The C parser reads 2160 files, one per video of a subject, in 1.5 s, the Python one in 12 s.
 _YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
@@ -101,7 +112,13 @@ def build_trial_data(subject, gaze=True, behavior=True):
         stimuli = StimuliInfoAccess(config=subject.config)
         table = _add(table, _memory(subject, table), ["ses", "video"], MEMORY_COLUMNS)
         table = _add(table, _online_clips(stimuli), ["video", "direction"], ONLINE_CLIP_COLUMNS)
-        table = _add(table, _online_videos(stimuli, table), ["video"], ONLINE_VIDEO_COLUMNS)
+        for annotation, read_table, fields, columns in (
+            ("behavior_sdt", stimuli.read_behavior_sdt_table, ("dprime", "c"), ONLINE_VIDEO_COLUMNS),
+            ("behavior_sdt_confidence", stimuli.read_behavior_sdt_confidence_table,
+             ("dprime_conf", "c_conf"), ONLINE_VIDEO_CONF_COLUMNS),
+        ):
+            source = _online_videos(table, stimuli, annotation, read_table, fields, columns)
+            table = _add(table, source, ["video"], columns)
     return table
 
 
@@ -201,43 +218,43 @@ def _online_clips(stimuli):
     })
 
 
-def _online_videos(stimuli, table):
-    """d-prime and criterion per video, or None.
+def _online_videos(table, stimuli, annotation, read_table, fields, columns):
+    """``fields`` of a per-video annotation as ``columns``, or None.
 
-    Taken from the condensed table if the dataset has it. Otherwise from the
-    per-video files, which hold the same numbers.
+    Taken from the condensed table (``read_table``) if the dataset has it.
+    Otherwise from the per-video files, which hold the same numbers.
     """
     try:
-        videos = stimuli.read_behavior_sdt_table()
-        values = videos[["source_id", "dprime", "c"]].to_numpy()
+        # one of the tables has its ids as text, such as "0001"
+        values = read_table()[["source_id", *fields]].astype(float).to_numpy()
     except DataNotFoundError:
         shown = [int(v) for v in sorted(table["video"].dropna().unique())]
-        # one file per video: the forward and reversed copies have the same d-prime
+        # one file per video: the forward and reversed copies have the same values
         paths = [
-            stimuli.get_video_annotation_dir(v, "fw") / "behavior_sdt" / "behavior_sdt.yaml"
+            stimuli.get_video_annotation_dir(v, "fw") / annotation / f"{annotation}.yaml"
             for v in shown
         ]
         with ThreadPoolExecutor(max_workers=16) as pool:
-            found = list(pool.map(_read_dprime, paths))
-        values = [(v, *pair) for v, pair in zip(shown, found) if pair is not None]
+            found = list(pool.map(lambda path: _read_source(path, fields), paths))
+        values = [(v, *source) for v, source in zip(shown, found) if source is not None]
         if not values:
-            _warn_absent("online_dprime and online_criterion",
-                         f"no behavior_sdt.yaml under {stimuli.video_annotation_dir}")
+            _warn_absent(" and ".join(columns),
+                         f"no {annotation}.yaml under {stimuli.video_annotation_dir}")
             return None
-    return pd.DataFrame(values, columns=["video", *ONLINE_VIDEO_COLUMNS])
+    return pd.DataFrame(values, columns=["video", *columns])
 
 
-def _read_dprime(path):
-    """``(dprime, criterion)`` from one per-video file, or None without the file."""
+def _read_source(path, fields):
+    """``fields`` of the ``source`` block of one file, or None without the file."""
     try:
-        return _parse_dprime(path)
+        return _parse_source(path, fields)
     except FileNotFoundError:
         return None
 
 
 @lru_cache(maxsize=None)
-def _parse_dprime(path):
+def _parse_source(path, fields):
     """Cached: the subjects share most videos, and the files do not change."""
     with open(path) as f:
         source = yaml.load(f, Loader=_YAML_LOADER)["source"]
-    return source["dprime"], source["c"]
+    return tuple(source[name] for name in fields)
