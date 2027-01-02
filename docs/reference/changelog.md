@@ -8,6 +8,13 @@ Maintained per release. Currently pre-release; see the git log on the
 
 ## Unreleased
 
+- **Depth maps from Depth Anything V2.** The MiDaS depth maps in
+  `derivatives/stimuli/annotations` are replaced by maps from Depth Anything V2
+  (Large; licence CC-BY-NC-4.0, so not for commercial use), and
+  {meth}`~AOTaccess.stimulus_info_access.StimuliInfoAccess.read_depth_estimation`
+  reads those: one map per frame, `(frame, row, column)`, larger is nearer, no
+  unit. The method could not read the old files: it looked for another file name
+  and another dataset name than they had.
 - **Heart rate and breathing.** {class}`~AOTaccess.physio_access.PhysioAccess`
   reads `derivatives/physio`: finger pulse and breathing belt on the clock of the
   images (`t_scan`), every heartbeat and breath with a quality mark, and a trial

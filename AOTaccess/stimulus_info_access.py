@@ -881,25 +881,35 @@ class StimuliInfoAccess:
 
     def read_depth_estimation(self, video_id: int, direction: str = "fw"):
         """
-        Read and return depth estimation data for a video.
+        Read the depth maps of a video (Depth Anything V2, one per frame).
+
+        Values are relative inverse depth: larger is nearer to the camera.
+        They have no unit, and their scale differs between videos, so compare
+        values within a video only.
 
         Parameters:
             video_id (int): Video identification number.
             direction (str): Video direction, default is "fw".
 
         Returns:
-            numpy.ndarray: Depth estimation data from the HDF5 file.
+            numpy.ndarray: float16, (frame, row, column), 384 rows x 672 columns.
+
+        Raises:
+            DataNotFoundError: If the video has no depth file.
         """
-        # temp : /research/FGB-CognitivePsychology-Knapen/shared/2024/visual/AOT/derivatives/stimuli/annotations/0011_fw.mp4/depth_estimation/MiDaS/0011_fw.mp4_MiDaS.hdf5
-        video_annotation_dir = self.get_video_annotation_dir(video_id, direction)
+        name = f"{video_id:04d}_{direction}.mp4"
         filepath = (
-            video_annotation_dir
-            / "depth_estimation/MiDaS"
-            / f"{video_id:04d}_{direction}_MiDaS.hdf5"
+            self.get_video_annotation_dir(video_id, direction)
+            / "depth_estimation/DepthAnythingV2"
+            / f"{name}_DepthAnythingV2.hdf5"
         )
-        # read hdf5 file
+        if not filepath.exists():
+            raise DataNotFoundError(
+                f"Depth maps of video {video_id} ({direction}) not found: "
+                f"{filepath}"
+            )
         with h5py.File(filepath, "r") as f:
-            return f["data"][:]
+            return f["frames"][:, 0]
 
     def read_keypoint_detection(self, video_id: int, direction: str = "fw"):
         """
