@@ -227,3 +227,45 @@ def test_motion_energy_path_helpers_pure_unit():
     assert h5p.parent.name in {"source_32hz", "32hz"}
     assert npyp.parent.name in {"source_32hz", "32hz"}
     assert h5p.parent.parent.name == "motion_energy"
+
+
+# ---------------------------------------------------------------------------
+# depth maps (Depth Anything V2)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def depth_store(tmp_path):
+    """One depth file laid out like ``derivatives/stimuli/annotations``."""
+    name = "0011_rv.mp4"
+    annotations = tmp_path / "derivatives/stimuli/annotations"
+    folder = annotations / name / "depth_estimation/DepthAnythingV2"
+    folder.mkdir(parents=True)
+    frames = np.arange(3 * 4 * 5, dtype=np.float16).reshape(3, 1, 4, 5)
+    with h5py.File(folder / f"{name}_DepthAnythingV2.hdf5", "w") as f:
+        f["frames"] = frames
+    return tmp_path, frames
+
+
+def test_depth_is_read_as_frame_row_column(depth_store):
+    root, frames = depth_store
+    depth = StimuliInfoAccess(root_dir=root).read_depth_estimation(11, "rv")
+    assert depth.dtype == np.float16
+    np.testing.assert_array_equal(depth, frames[:, 0])
+
+
+def test_depth_of_a_missing_video_names_the_file(depth_store):
+    root, _ = depth_store
+    with pytest.raises(DataNotFoundError, match="0011_fw.mp4_DepthAnythingV2"):
+        StimuliInfoAccess(root_dir=root).read_depth_estimation(11, "fw")
+
+
+@pytest.mark.cluster
+def test_depth_maps_of_a_real_video_look_sane(stim):
+    try:
+        depth = stim.read_depth_estimation(11, "fw")
+    except DataNotFoundError as missing:
+        pytest.skip(f"depth maps not in the dataset yet: {missing}")
+    assert depth.ndim == 3 and depth.shape[1:] == (384, 672)
+    assert 59 <= len(depth) <= 61
+    assert np.isfinite(depth).all() and depth.std() > 0
