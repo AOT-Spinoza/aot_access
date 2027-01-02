@@ -884,8 +884,9 @@ class StimuliInfoAccess:
         Read the depth maps of a video (Depth Anything V2, one per frame).
 
         Values are relative inverse depth: larger is nearer to the camera.
-        They have no unit, and their scale differs between videos, so compare
-        values within a video only.
+        They have no unit. Each frame is estimated on its own, so the scale can
+        shift between frames as well as between videos: compare values within
+        one frame, and scale frames to each other before following a point.
 
         Parameters:
             video_id (int): Video identification number.
@@ -897,11 +898,11 @@ class StimuliInfoAccess:
         Raises:
             DataNotFoundError: If the video has no depth file.
         """
-        name = f"{video_id:04d}_{direction}.mp4"
+        folder = self.get_video_annotation_dir(video_id, direction)
         filepath = (
-            self.get_video_annotation_dir(video_id, direction)
+            folder
             / "depth_estimation/DepthAnythingV2"
-            / f"{name}_DepthAnythingV2.hdf5"
+            / f"{folder.name}_DepthAnythingV2.hdf5"
         )
         if not filepath.exists():
             raise DataNotFoundError(

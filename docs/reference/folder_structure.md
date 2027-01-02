@@ -75,6 +75,7 @@ annotations/NNNN_{fw,rv}.mp4/
   action_detection/slowfast_r50_detection/...{hdf5,mp4}
   captioning/GIT/...csv
   depth_estimation/DepthAnythingV2/NNNN_{fw,rv}.mp4_DepthAnythingV2.hdf5    # /frames (n_frames, 1, 384, 672), float16, larger = nearer
+  depth_estimation/DepthAnythingV2/NNNN_{fw,rv}_DepthAnythingV2.mp4         # preview
   instance_segmentation/MaskRCNN_ResNet50_FPN/...{hdf5,mp4}
   keypoints/KeypointRCNN_ResNet50/...{hdf5,mp4}
   motion_energy/{source_16hz,source_32hz,display}/NNNN_{fw,rv}.h5     # /motion_energy (n_frames, n_filters), /motion_energy_summary (n_filters,)

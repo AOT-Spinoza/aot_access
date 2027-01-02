@@ -238,10 +238,8 @@ def test_motion_energy_path_helpers_pure_unit():
 def depth_store(tmp_path):
     """One depth file laid out like ``derivatives/stimuli/annotations``."""
     name = "0011_rv.mp4"
-    folder = (
-        tmp_path / "derivatives/stimuli/annotations" / name
-        / "depth_estimation/DepthAnythingV2"
-    )
+    annotations = tmp_path / "derivatives/stimuli/annotations"
+    folder = annotations / name / "depth_estimation/DepthAnythingV2"
     folder.mkdir(parents=True)
     frames = np.arange(3 * 4 * 5, dtype=np.float16).reshape(3, 1, 4, 5)
     with h5py.File(folder / f"{name}_DepthAnythingV2.hdf5", "w") as f:
@@ -263,7 +261,7 @@ def test_depth_of_a_missing_video_names_the_file(depth_store):
 
 
 @pytest.mark.cluster
-def test_depth_has_one_map_per_video_frame(stim):
+def test_depth_maps_of_a_real_video_look_sane(stim):
     try:
         depth = stim.read_depth_estimation(11, "fw")
     except DataNotFoundError as missing:
